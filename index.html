@@ -24,7 +24,7 @@ body[data-sec="AI交流區"] .tabs button.on{background:#5fae8a}
 .tabs .cnt{font-size:12px;opacity:.85;margin-left:4px}
 .card{background:#fff;border-radius:18px;padding:16px;margin:14px 0;box-shadow:0 4px 16px rgba(60,80,100,.10)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-input[type=text],textarea{width:100%;padding:11px 13px;border:1.5px solid #d7e1e8;border-radius:12px;font-size:16px;font-family:inherit;background:#fbfcfd}
+input[type=text],input[type=password],textarea{width:100%;padding:11px 13px;border:1.5px solid #d7e1e8;border-radius:12px;font-size:16px;font-family:inherit;background:#fbfcfd}
 textarea{min-height:84px;resize:vertical}
 .btn{border:0;background:#7a9bb5;color:#fff;padding:11px 22px;border-radius:999px;font-size:16px;cursor:pointer}
 body[data-sec="抱怨區"] .btn{background:#d98aa5}body[data-sec="AI交流區"] .btn{background:#5fae8a}
@@ -56,6 +56,10 @@ body[data-sec="抱怨區"] .btn{background:#d98aa5}body[data-sec="AI交流區"] 
 #status{text-align:center;color:#6b7d8c;font-size:14px;margin:10px 0}
 .empty{text-align:center;color:#8aa0b1;padding:30px 0}
 label{font-size:14px;color:#5b7183}
+.account{border:2px solid #cfe0ec;background:#f4f9fc;border-radius:16px;padding:12px 14px;margin-bottom:14px}
+.account .ttl2{font-weight:700;color:#33506b;margin-bottom:8px}
+.account input{flex:1;min-width:130px}
+#accStatus{font-size:14px;color:#5b7183;margin-top:8px}
 
 /* ===== 積分小店：對話框 + 頭像框 ===== */
 .shop{margin-top:14px;border:2px dashed #d9c7a7;border-radius:16px;padding:12px 14px;background:#fffdf6}
@@ -112,6 +116,20 @@ input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer
 <div class="tabs" id="tabs"></div>
 <div id="status">載入留言中…</div>
 <div class="card">
+ <div class="account">
+  <div class="ttl2">👤 帳號（註冊後留言，積分跟著帳號走）</div>
+  <div class="row" id="accForm">
+   <input type="text" id="accName" placeholder="帳號名字（就是留言名字）" maxlength="20" autocomplete="username">
+   <input type="password" id="accPass" placeholder="密碼（至少 4 個字）" autocomplete="current-password">
+   <button class="btn" onclick="registerAccount()">註冊</button>
+   <button class="ghost" onclick="loginAccount()">登入</button>
+  </div>
+  <div class="row" id="accLogged" style="display:none">
+   <span id="accWho" style="font-weight:700"></span>
+   <button class="ghost" onclick="logoutAccount()">登出</button>
+  </div>
+  <div id="accStatus">還沒登入：可以看留言，註冊帳號後就能留言賺積分。</div>
+ </div>
  <div class="row"><input type="text" id="name" placeholder="例如：小懶惰蟲" style="flex:1;min-width:160px">
  <button class="ghost" onclick="funName()">換個好玩名字</button></div>
  <label>選大頭貼</label><div class="avatars" id="avatars"></div>
@@ -120,7 +138,7 @@ input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer
 
   <details class="shop">
    <summary>⭐ 積分小店（點開換框）<span id="pointsBadge">0 點</span></summary>
-   <p class="hint">聊天交流發一篇文 +1 點、回覆 +1 點（送出成功才算）。第一次來送開張禮 5 點，先換個可愛框玩玩。積分和已換的框會記在這台裝置。</p>
+   <p class="hint">聊天交流發一篇文 +1 點、回覆 +1 點（送出成功才算）。第一次來送開張禮 5 點，先換個可愛框玩玩。積分和已換的框記在你的帳號裡，換裝置登入同一個帳號就帶著走。</p>
    <label>對話框樣式（積分兌換，換好就能自由選用）</label>
    <div class="shopgrid" id="frameShop"></div>
    <label>頭像框（積分兌換）</label>
@@ -178,12 +196,160 @@ let myOwned = JSON.parse(localStorage.getItem("boardOwned")||'{"frame":["basic"]
 let myFrame = localStorage.getItem("boardFrame")||"basic";
 let myAvaFrame = localStorage.getItem("boardAvaFrame")||"basic";
 let myFrameColor = localStorage.getItem("boardFrameColor")||"#7a9bb5";
+/* ===== 帳號：積分跟帳號走 =====
+   後台（backend.gs 新版）接通時帳號存 Google Sheet「帳號」分頁，換裝置登入同帳號積分跟著走；
+   後台還沒重新部署前，先存在這台裝置，部署後註冊的帳號就上雲端。密碼只送雜湊，不送明文。 */
+let currentUser = localStorage.getItem("boardUser") || "";
+let accToken = localStorage.getItem("boardToken") || "";
+let accMode = localStorage.getItem("boardAccMode") || ""; /* server | local */
+function walletObj(){ return {points:myPoints, owned:myOwned, frame:myFrame, avaFrame:myAvaFrame,
+  frameColor:myFrameColor, avatar:curAvatar()}; }
+function curAvatar(){ try{return myAvatar||"🐻"}catch(e){return localStorage.getItem("boardAvatar")||"🐻"} }
+function applyWallet(w){
+  if(!w) return;
+  myPoints = Math.max(0, parseInt(w.points,10)||0);
+  myOwned = {frame:Array.isArray(w.owned&&w.owned.frame)?w.owned.frame:["basic"],
+             ava:Array.isArray(w.owned&&w.owned.ava)?w.owned.ava:["basic"]};
+  if(!myOwned.frame.includes("basic")) myOwned.frame.push("basic");
+  if(!myOwned.ava.includes("basic")) myOwned.ava.push("basic");
+  myFrame = w.frame||"basic"; myAvaFrame = w.avaFrame||"basic";
+  myFrameColor = w.frameColor||"#7a9bb5";
+  if(w.avatar){ try{ myAvatar=w.avatar; }catch(e){} localStorage.setItem("boardAvatar",w.avatar); }
+}
+function localAccounts(){ try{return JSON.parse(localStorage.getItem("boardAccounts")||"{}")}catch(e){return{}} }
+function saveLocalAccounts(a){ localStorage.setItem("boardAccounts", JSON.stringify(a)); }
+let syncTimer = null;
 function saveWallet(){
-  localStorage.setItem("boardPoints", myPoints);
-  localStorage.setItem("boardOwned", JSON.stringify(myOwned));
-  localStorage.setItem("boardFrame", myFrame);
-  localStorage.setItem("boardAvaFrame", myAvaFrame);
-  localStorage.setItem("boardFrameColor", myFrameColor);
+  if(currentUser){
+    const a = localAccounts();
+    if(a[currentUser]){ a[currentUser].wallet = walletObj(); saveLocalAccounts(a); }
+    if(accMode==="server" && accToken){
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(()=>{ accSend({action:"sync", username:currentUser, token:accToken, wallet:walletObj()}).catch(()=>{}); }, 600);
+    }
+  }else{
+    localStorage.setItem("boardPoints", myPoints);
+    localStorage.setItem("boardOwned", JSON.stringify(myOwned));
+    localStorage.setItem("boardFrame", myFrame);
+    localStorage.setItem("boardAvaFrame", myAvaFrame);
+    localStorage.setItem("boardFrameColor", myFrameColor);
+  }
+}
+async function sha256hex(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function accSend(payload){
+  if(!API_URL) return null;
+  try{
+    const r = await fetch(API_URL, {method:"POST", headers:{"Content-Type":"text/plain"}, body:JSON.stringify(payload)});
+    const d = await r.json();
+    /* 舊後台只回健康檢查、或不認得帳號動作：視為後台未接通，走本機帳號 */
+    if(!d || (d.ok===true && !d.username && !d.wallet) ||
+       (d.ok===false && /unknown|action/i.test(d.error||""))) return null;
+    return d;
+  }catch(e){ return null; }
+}
+function accStatus(t){ const el=document.getElementById("accStatus"); if(el) el.textContent=t; }
+function renderAccount(){
+  const logged = !!currentUser;
+  document.getElementById("accForm").style.display = logged?"none":"flex";
+  document.getElementById("accLogged").style.display = logged?"flex":"none";
+  if(logged){
+    document.getElementById("accWho").textContent = "👋 "+currentUser+"（⭐ "+myPoints+" 點）";
+    const n=document.getElementById("name"); n.value=currentUser; n.readOnly=true;
+    accStatus(accMode==="server" ? "已登入，積分記在帳號裡，換裝置登入同帳號就帶著走。"
+                                  : "已登入（帳號先記在這台裝置，後台接通後就上雲端）。");
+  }else{
+    document.getElementById("name").readOnly=false;
+    accStatus("還沒登入：可以看留言，註冊帳號後就能留言賺積分。");
+  }
+}
+function setSession(user, token, mode, wallet){
+  currentUser=user; accToken=token||""; accMode=mode;
+  localStorage.setItem("boardUser",user); localStorage.setItem("boardToken",accToken);
+  localStorage.setItem("boardAccMode",mode);
+  if(wallet) applyWallet(wallet);
+  const a=localAccounts(); if(!a[user]) a[user]={}; a[user].wallet=walletObj(); saveLocalAccounts(a);
+  localStorage.setItem("boardName", user);
+  renderAccount(); buildShop(); if(typeof buildAvatars==="function") buildAvatars(); updatePreview();
+}
+function accInputs(){
+  const u=document.getElementById("accName").value.trim();
+  const pw=document.getElementById("accPass").value;
+  if(u.length<2||u.length>20) { alert("帳號名字請用 2～20 個字"); return null; }
+  if(pw.length<4) { alert("密碼至少 4 個字"); return null; }
+  return {u, pw};
+}
+async function registerAccount(){
+  const inp=accInputs(); if(!inp) return;
+  const passHash = await sha256hex(inp.u+"\n"+inp.pw);
+  /* 第一個在這台裝置註冊的帳號，繼承目前訪客的積分和框；之後的新帳號拿開張禮 5 點 */
+  const migrate = !localStorage.getItem("boardGuestMigrated");
+  const initWallet = migrate ? walletObj()
+    : {points:5, owned:{frame:["basic"],ava:["basic"]}, frame:"basic", avaFrame:"basic",
+       frameColor:"#7a9bb5", avatar:curAvatar()};
+  const d = await accSend({action:"register", username:inp.u, passHash, wallet:initWallet});
+  if(d){
+    if(!d.ok) return alert(d.error==="exists" ? "這個帳號名字已經有人註冊了，換一個，或直接登入。" : "註冊失敗："+(d.error||""));
+    localStorage.setItem("boardGuestMigrated","1");
+    setSession(inp.u, d.token, "server", d.wallet||initWallet);
+    alert("註冊好了，歡迎 "+inp.u+"！積分跟著你的帳號走 ⭐");
+    return;
+  }
+  const a=localAccounts();
+  if(a[inp.u] && a[inp.u].passHash) return alert("這個帳號名字已經有人註冊了，換一個，或直接登入。");
+  const token="t"+Math.random().toString(36).slice(2)+Date.now().toString(36);
+  a[inp.u]={passHash:await sha256hex(passHash), tokenHash:await sha256hex(token), wallet:initWallet};
+  saveLocalAccounts(a); localStorage.setItem("boardGuestMigrated","1");
+  setSession(inp.u, token, "local", initWallet);
+  alert("註冊好了，歡迎 "+inp.u+"！（帳號先記在這台裝置，後台接通後就上雲端）");
+}
+async function loginAccount(){
+  const inp=accInputs(); if(!inp) return;
+  const passHash = await sha256hex(inp.u+"\n"+inp.pw);
+  const d = await accSend({action:"login", username:inp.u, passHash});
+  if(d){
+    if(!d.ok) return alert(d.error==="bad_password" ? "密碼不對喔，再試一次。" :
+      d.error==="no_user" ? "找不到這個帳號，先註冊吧。" : "登入失敗："+(d.error||""));
+    setSession(inp.u, d.token, "server", d.wallet);
+    return;
+  }
+  const a=localAccounts(), rec=a[inp.u];
+  if(!rec || !rec.passHash) return alert("找不到這個帳號，先註冊吧。");
+  if(rec.passHash !== await sha256hex(passHash)) return alert("密碼不對喔，再試一次。");
+  const token="t"+Math.random().toString(36).slice(2)+Date.now().toString(36);
+  rec.tokenHash=await sha256hex(token); saveLocalAccounts(a);
+  setSession(inp.u, token, "local", rec.wallet);
+}
+function logoutAccount(){
+  saveWallet();
+  currentUser=""; accToken=""; accMode="";
+  localStorage.removeItem("boardUser"); localStorage.removeItem("boardToken"); localStorage.removeItem("boardAccMode");
+  myPoints=parseInt(localStorage.getItem("boardPoints")||"5",10)||0;
+  try{ myOwned=JSON.parse(localStorage.getItem("boardOwned")||'{"frame":["basic"],"ava":["basic"]}'); }catch(e){}
+  myFrame=localStorage.getItem("boardFrame")||"basic";
+  myAvaFrame=localStorage.getItem("boardAvaFrame")||"basic";
+  myFrameColor=localStorage.getItem("boardFrameColor")||"#7a9bb5";
+  renderAccount(); buildShop(); updatePreview();
+}
+function requireLogin(what){
+  if(currentUser) return true;
+  alert("先註冊或登入帳號，才能"+what+"喔，積分會記在你的帳號裡。");
+  document.getElementById("accName").focus();
+  document.querySelector(".account").scrollIntoView({behavior:"smooth",block:"center"});
+  return false;
+}
+async function restoreSession(){
+  if(!currentUser) { renderAccount(); return; }
+  const a=localAccounts();
+  if(a[currentUser] && a[currentUser].wallet) applyWallet(a[currentUser].wallet);
+  renderAccount(); buildShop(); if(typeof buildAvatars==="function") buildAvatars(); updatePreview();
+  if(accMode==="server" && accToken){
+    const d=await accSend({action:"me", username:currentUser, token:accToken});
+    if(d && d.ok && d.wallet){ applyWallet(d.wallet); saveWallet(); renderAccount(); buildShop(); updatePreview(); }
+    else if(d && !d.ok){ accStatus("登入已過期，請重新登入，積分都在帳號裡不會不見。"); }
+  }
 }
 saveWallet();
 const validFrame = id => FRAMES.some(f=>f.id===id) ? id : "basic";
@@ -210,6 +376,7 @@ function buildShop(){
   updatePreview();
 }
 function buyOrEquip(kind, id){
+  if(!requireLogin("用積分換框")) return;
   const it = (kind==="frame"?FRAMES:AVA_FRAMES).find(x=>x.id===id); if(!it) return;
   if(!myOwned[kind].includes(id)){
     if(myPoints < it.cost) return alert(`積分不夠喔，「${it.name}」要 ${it.cost} 點，你現在有 ${myPoints} 點。多發文聊天就能賺積分，一篇 +1 點。`);
@@ -221,7 +388,7 @@ function buyOrEquip(kind, id){
 }
 function setFrameColor(c){ myFrameColor=c; saveWallet(); buildShop(); }
 function earnPoint(what){
-  myPoints += 1; saveWallet(); buildShop();
+  myPoints += 1; saveWallet(); buildShop(); renderAccount();
   document.getElementById("status").textContent = `${what}成功，積分 +1，現在有 ${myPoints} 點 ⭐`;
 }
 function updatePreview(){
@@ -264,7 +431,7 @@ function buildAvatars(){
     AVATARS.map(a=>`<button class="${myAvatar===a?'on':''}" onclick="pickAvatar('${a}')">${a}</button>`).join("") +
     (myAvatar.startsWith("data:") ? `<button class="on"><img src="${myAvatar}"></button>` : "");
 }
-function pickAvatar(a){ myAvatar=a; localStorage.setItem("boardAvatar",a); buildAvatars(); updatePreview(); }
+function pickAvatar(a){ myAvatar=a; localStorage.setItem("boardAvatar",a); saveWallet(); buildAvatars(); updatePreview(); }
 document.getElementById("avaFile").addEventListener("change", e=>{
   const f = e.target.files[0]; if(!f) return;
   const img = new Image();
@@ -277,7 +444,7 @@ function buildColors(){
   document.getElementById("colors").innerHTML = COLORS.map(c=>
     `<button style="background:${c}" class="${myColor===c?'on':''}" onclick="myColor='${c}';buildColors();updatePreview()"></button>`).join("");
 }
-function funName(){ document.getElementById("name").value = FUN[Math.floor(Math.random()*FUN.length)]; updatePreview(); }
+function funName(){ if(currentUser) return alert("你已登入，留言名字就是你的帳號名字。"); document.getElementById("name").value = FUN[Math.floor(Math.random()*FUN.length)]; updatePreview(); }
 document.getElementById("name").addEventListener("input", updatePreview);
 document.getElementById("frameColorPicker").addEventListener("input", e=>setFrameColor(e.target.value));
 
@@ -329,7 +496,7 @@ function render(){
    </div>`).join("") : `<div class="empty">這一區還沒有留言，來貼第一張吧</div>`;
 }
 document.getElementById("search").addEventListener("input", render);
-const liked = id => (JSON.parse(localStorage.getItem("boardLikes")||"[]")).includes(id);
+const liked = id => (JSON.parse(localStorage.getItem("boardLikes:"+(currentUser||"guest"))||"[]")).includes(id);
 
 async function send(payload){
   if(!API_URL) throw new Error("後台還沒接上");
@@ -341,22 +508,25 @@ async function send(payload){
 function myName(){ const n=document.getElementById("name").value.trim()||"匿名";
   localStorage.setItem("boardName", n); return n; }
 async function post(){
+  if(!requireLogin("留言")) return;
   const text = document.getElementById("msg").value.trim(); if(!text) return alert("先寫點什麼吧");
-  try{ await send({action:"post", section:cur, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
+  try{ await send({action:"post", section:cur, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, account:currentUser, token:accToken, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
     document.getElementById("msg").value=""; earnPoint("發文"); await load();
   }catch(e){ alert("留言後台還沒接上（部署 backend.gs 後填 API_URL 就能貼）。你的留言先幫你留著，沒有送出。"); }
 }
 async function reply(parentId){
+  if(!requireLogin("回覆")) return;
   const text = document.getElementById("rt-"+parentId).value.trim(); if(!text) return;
-  try{ await send({action:"post", section:cur, parentId, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
+  try{ await send({action:"post", section:cur, parentId, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, account:currentUser, token:accToken, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
     earnPoint("回覆"); await load();
   }catch(e){ alert("留言後台還沒接上（部署 backend.gs 後填 API_URL 就能回覆）。"); }
 }
 async function like(id){
-  const arr = JSON.parse(localStorage.getItem("boardLikes")||"[]");
+  if(!requireLogin("按愛心")) return;
+  const arr = JSON.parse(localStorage.getItem("boardLikes:"+(currentUser||"guest"))||"[]");
   const on = !arr.includes(id);
-  try{ await send({action:"like", id, device:deviceId, on});
-    localStorage.setItem("boardLikes", JSON.stringify(on?[...arr,id]:arr.filter(x=>x!==id)));
+  try{ await send({action:"like", id, device:currentUser||deviceId, account:currentUser, on});
+    localStorage.setItem("boardLikes:"+(currentUser||"guest"), JSON.stringify(on?[...arr,id]:arr.filter(x=>x!==id)));
     await load();
   }catch(e){ alert("留言後台還沒接上（部署 backend.gs 後填 API_URL 就能按愛心）。"); }
 }
@@ -376,7 +546,7 @@ async function load(){
   if(API_URL){
     try{ const r = await fetch(API_URL, {cache:"no-store"}); const d = await r.json();
       if(hasMessages(d)){ data = mergeSnapshot(d);
-        st.textContent = "留言即時同步中（每 30 秒自動更新，開網頁就能看，不用註冊）";
+        st.textContent = "留言即時同步中（每 30 秒自動更新，開網頁就能看，留言請先註冊帳號）";
         switchSec(cur); return; }
     }catch(e){}
   }
@@ -390,13 +560,13 @@ async function load(){
     }
     if(!hasMessages(got)) throw new Error("empty");
     data = mergeSnapshot(got);
-    st.textContent = "留言即時同步中（每 30 秒自動更新，開網頁就能看，不用註冊）";
+    st.textContent = "留言即時同步中（每 30 秒自動更新，開網頁就能看，留言請先註冊帳號）";
   }catch(e){
     data = SNAPSHOT;
-    st.textContent = "顯示目前留言（開網頁就能看，不用註冊；即時後台接通後每 30 秒自動更新）";
+    st.textContent = "顯示目前留言（開網頁就能看，留言請先註冊帳號；即時後台接通後每 30 秒自動更新）";
   }
   switchSec(cur);
 }
-buildAvatars(); buildShop(); load();
+buildAvatars(); buildShop(); renderAccount(); restoreSession(); load();
 setInterval(load, 30000); /* 即時看留言：每 30 秒自動重抓，不用註冊、不用重新整理 */
 </script></body></html>
