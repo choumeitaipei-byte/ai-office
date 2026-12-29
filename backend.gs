@@ -6,6 +6,8 @@
  *    （第一次部署：部署 → 新增部署作業 → 類型「網頁應用程式」，其餘相同。）
  * 3. /exec 網址若有變，填回 index.html 最上面的 API_URL，重新推上 GitHub。
  * 之後開網頁就能即時看留言、註冊帳號、留言、回覆、按愛心，積分跟著帳號走，資料都寫回這張試算表。
+ * 主人後台：專案設定 → 指令碼屬性 → 新增 ADMIN_PASSWORD，值填密碼（至少 8 個字，建議 12 個以上）。
+ *    第一次登入成功後這一格會自動刪掉，只留加密處理過的版本；忘記密碼就重新新增一次。
  * 帳號存在「帳號」分頁（沒有會自動建立）：密碼只存雜湊，不存明文；doGet 不回傳帳號分頁，也不回傳工作進度。
  */
 /* 工作進度不公開，不要加回這裡：這個網址任何人都打得開 */
@@ -13,7 +15,11 @@ const TABS = ["抱怨區", "AI交流區", "留言", "愛心"];
 const POST_SECTIONS = ["抱怨區", "AI交流區"];
 const RESERVED_NAMES = ["主人", "管理員", "站長", "edwina", "admin"];
 const MAX_TEXT = 1000;
-const ACC_HEADERS = ["帳號", "密碼雜湊", "積分錢包JSON", "登入Token雜湊JSON", "建立時間", "更新時間"];
+const ACC_HEADERS = ["帳號", "密碼雜湊", "積分錢包JSON", "登入Token雜湊JSON", "建立時間", "更新時間", "狀態", "待領積分"];
+const OWNER = "主人";
+const WORK = "工作進度";
+const WORK_STATUS = ["還沒開始", "進行中", "等 Edwina 決定", "完成"];
+const LOGIN_TRIES = 5, LOGIN_LOCK = 15 * 60, SESSION_SECONDS = 6 * 60 * 60;
 
 function doGet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -31,9 +37,31 @@ function doGet() {
 }
 
 function doPost(e) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return json({ ok: false, error: "現在有點忙，請再試一次" });
+  try {
+    const res = handle(JSON.parse(e.postData.contents));
+    SpreadsheetApp.flush();
+    return res;
+  } catch (err) {
+    console.error(err);
+    return json({ ok: false, error: "後台出了點問題，請稍後再試" });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handle(p) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const p = JSON.parse(e.postData.contents);
   const now = Utilities.formatDate(new Date(), "Asia/Taipei", "M/d HH:mm");
+  if (p.action === "ownerLogin") return ownerLogin(p);
+  if (Object.prototype.hasOwnProperty.call(OWNER_ACTIONS, p.action)) {
+    if (!isOwner(p.session)) return json({ ok: false, error: "請重新登入主人後台", relogin: true });
+    return OWNER_ACTIONS[p.action](ss, p, now);
+  }
+  if (isPaused() && (p.action === "post" || p.action === "register")) {
+    return json({ ok: false, error: "目前暫停留言，先看看就好" });
+  }
   if (p.action === "register") return register(ss, p, now);
   if (p.action === "login") return login(ss, p, now);
   if (p.action === "me") return me(ss, p);
@@ -74,6 +102,147 @@ function doPost(e) {
   return json({ ok: false, error: "unknown action" });
 }
 
+/* ===== 主人後台 ===== */
+const OWNER_ACTIONS = {
+  ownerLogout: function (ss, p) { CacheService.getScriptCache().remove("session:" + sha256hex(p.session)); return json({ ok: true }); },
+  work: workList,
+  workPost: workPost,
+  ownerPost: ownerPost,
+  hide: hideMessage,
+  accounts: accountList,
+  setActive: function (ss, p, now) {
+    return withAccount(ss, p, function (sh, f) {
+      sh.getRange(f.row, 7).setValue(p.active ? "" : "停用");
+      if (!p.active) sh.getRange(f.row, 4).setValue("[]");
+      return { ok: true };
+    });
+  },
+  resetPass: function (ss, p, now) {
+    return withAccount(ss, p, function (sh, f) {
+      const pass = Utilities.getUuid().replace(/-/g, "").slice(0, 8);
+      sh.getRange(f.row, 2).setValue(sha256hex(sha256hex(String(f.data[0]) + "\n" + pass)));
+      sh.getRange(f.row, 4).setValue("[]");
+      return { ok: true, pass: pass };
+    });
+  },
+  gift: function (ss, p, now) {
+    const n = parseInt(p.points, 10);
+    if (!(n >= 1 && n <= 999)) return json({ ok: false, error: "積分請填 1 到 999" });
+    return withAccount(ss, p, function (sh, f) {
+      sh.getRange(f.row, 8).setValue((parseInt(f.data[7], 10) || 0) + n);
+      return { ok: true };
+    });
+  },
+  setPaused: function (ss, p) {
+    PropertiesService.getScriptProperties().setProperty("PAUSED", p.paused ? "1" : "");
+    return json({ ok: true, paused: isPaused() });
+  }
+};
+
+function ownerLogin(p) {
+  const cache = CacheService.getScriptCache();
+  const tries = Number(cache.get("loginTries") || 0);
+  if (tries >= LOGIN_TRIES) return json({ ok: false, error: "錯太多次了，請 15 分鐘後再試" });
+  const props = PropertiesService.getScriptProperties();
+  const fresh = props.getProperty("ADMIN_PASSWORD");
+  if (fresh) {
+    if (fresh.length < 8) return json({ ok: false, error: "主人密碼至少要 8 個字，請到指令碼屬性重設" });
+    const salt = Utilities.getUuid();
+    props.setProperties({ ADMIN_SALT: salt, ADMIN_HASH: slowHash(fresh, salt), SESSION_ERA: Utilities.getUuid() });
+    props.deleteProperty("ADMIN_PASSWORD");
+  }
+  const saved = props.getProperty("ADMIN_HASH");
+  if (!saved) return json({ ok: false, error: "還沒設定主人密碼" });
+  if (slowHash(String(p.password || "").slice(0, 200), props.getProperty("ADMIN_SALT")) !== saved) {
+    cache.put("loginTries", String(tries + 1), LOGIN_LOCK);
+    return json({ ok: false, error: "密碼不對" });
+  }
+  cache.remove("loginTries");
+  const session = Utilities.getUuid() + Utilities.getUuid();
+  cache.put("session:" + sha256hex(session), props.getProperty("SESSION_ERA") || "", SESSION_SECONDS);
+  return json({ ok: true, session: session });
+}
+function isOwner(session) {
+  if (!session) return false;
+  const era = CacheService.getScriptCache().get("session:" + sha256hex(session));
+  return !!era && era === PropertiesService.getScriptProperties().getProperty("SESSION_ERA");
+}
+function slowHash(password, salt) {
+  let h = salt + password;
+  for (let i = 0; i < 500; i++) h = sha256hex(salt + h);
+  return h;
+}
+function isPaused() { return PropertiesService.getScriptProperties().getProperty("PAUSED") === "1"; }
+
+function workList(ss) {
+  const rows = ss.getSheetByName(WORK).getDataRange().getDisplayValues().slice(1)
+    .filter(function (r) { return r[3] && !r[7]; }).slice(-600)
+    .map(function (r) { return { time: r[0], topic: r[1] || "其他", name: r[2], text: r[3], next: r[4], due: r[5], status: r[6] }; });
+  return json({ ok: true, rows: rows, paused: isPaused() });
+}
+function workPost(ss, p, now) {
+  const topic = short(p.topic, 60), text = String(p.text || "").trim();
+  if (!topic) return json({ ok: false, error: "請填要做什麼事" });
+  if (!text) return json({ ok: false, error: "內容還是空的" });
+  if (text.length > 3000) return json({ ok: false, error: "內容最多 3000 個字" });
+  const status = WORK_STATUS.indexOf(p.status) >= 0 ? p.status : WORK_STATUS[0];
+  const sh = ss.getSheetByName(WORK), row = sh.getLastRow() + 1;
+  if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 100);
+  sh.getRange(row, 1, 1, 8).setNumberFormat("@")
+    .setValues([[now, topic, OWNER, text, short(p.next, 20), short(p.due, 20), status, ""].map(safe)]);
+  return json({ ok: true });
+}
+function ownerPost(ss, p, now) {
+  const text = String(p.text || "").trim();
+  if (POST_SECTIONS.indexOf(p.section) < 0) return json({ ok: false, error: "沒有這一區" });
+  if (!text) return json({ ok: false, error: "留言還是空的" });
+  if (text.length > MAX_TEXT) return json({ ok: false, error: "留言最多 " + MAX_TEXT + " 個字" });
+  const id = "m" + Date.now().toString(36);
+  ss.getSheetByName("留言").appendRow([id, cleanId(p.parentId), OWNER, safe(text), cleanColor(p.color, "#fdf3cf"), now, "正常",
+    "owner", p.section, "👑", "basic", "basic", "#f6c453", OWNER]);
+  return json({ ok: true, id: id });
+}
+/* 刪除只是藏起來，試算表裡還在 */
+function hideMessage(ss, p) {
+  const inBoard = !!p.id, name = inBoard ? "留言" : p.section;
+  if (!inBoard && name !== WORK && POST_SECTIONS.indexOf(name) < 0) return json({ ok: false, error: "沒有這一區" });
+  const sh = ss.getSheetByName(name), rows = sh.getDataRange().getDisplayValues();
+  const who = name === WORK ? 2 : 1, col = name === WORK ? 8 : 6;
+  for (let i = rows.length - 1; i > 0; i--) {
+    const r = rows[i];
+    if (inBoard ? r[0] === p.id : (!r[col - 1] && r[0] === p.time && r[who] === p.name && r[3] === p.text)) {
+      sh.getRange(i + 1, inBoard ? 7 : col).setValue(inBoard ? "已刪除" : "是");
+      return json({ ok: true });
+    }
+  }
+  return json({ ok: false, error: "找不到這則留言，請重新整理" });
+}
+function accountList(ss) {
+  const rows = accSheet(ss).getDataRange().getValues().slice(1).filter(function (r) { return r[0]; });
+  return json({ ok: true, paused: isPaused(), accounts: rows.map(function (r) {
+    let w = {};
+    try { w = JSON.parse(r[2] || "{}"); } catch (e) { w = {}; }
+    return { name: String(r[0]), points: parseInt(w.points, 10) || 0, pending: parseInt(r[7], 10) || 0,
+      avatar: cleanAvatar(w.avatar), active: r[6] !== "停用" };
+  }) });
+}
+function withAccount(ss, p, job) {
+  const sh = accSheet(ss), f = findAccount(sh, String(p.username || ""));
+  if (!f) return json({ ok: false, error: "找不到這個帳號" });
+  return json(job(sh, f));
+}
+/* 主人送的積分先放「待領積分」，對方下次開網頁或同步時自動入帳 */
+function claimGift(sh, found, wallet) {
+  const n = parseInt(found.data[7], 10) || 0;
+  if (n > 0) {
+    wallet.points += n;
+    sh.getRange(found.row, 3).setValue(JSON.stringify(wallet));
+    sh.getRange(found.row, 8).setValue("");
+  }
+  return n;
+}
+function short(v, n) { return String(v === undefined || v === null ? "" : v).replace(/[\r\n\t]/g, " ").trim().slice(0, n); }
+
 /* ===== 安全整理 ===== */
 /* 開頭是 = + - @ 會被試算表當成公式，前面加空格變成純文字 */
 function safe(v) {
@@ -93,6 +262,8 @@ function accSheet(ss) {
   let sh = ss.getSheetByName("帳號");
   if (!sh) {
     sh = ss.insertSheet("帳號");
+    sh.getRange(1, 1, 1, ACC_HEADERS.length).setValues([ACC_HEADERS]);
+  } else if (sh.getLastColumn() < ACC_HEADERS.length) {
     sh.getRange(1, 1, 1, ACC_HEADERS.length).setValues([ACC_HEADERS]);
   }
   return sh;
@@ -159,16 +330,19 @@ function login(ss, p, now) {
   const found = findAccount(sh, u);
   if (!found) return json({ ok: false, error: "no_user" });
   if (String(found.data[1]) !== sha256hex(p.passHash)) return json({ ok: false, error: "bad_password" });
+  if (found.data[6] === "停用") return json({ ok: false, error: "這個帳號目前停用中" });
   let wallet = {};
   try { wallet = JSON.parse(found.data[2] || "{}"); } catch (e) { wallet = {}; }
-  return json({ ok: true, username: u, wallet: cleanWallet(wallet), token: issueToken(sh, found, now) });
+  wallet = cleanWallet(wallet);
+  const gift = claimGift(sh, found, wallet);
+  return json({ ok: true, username: u, wallet: wallet, gift: gift, token: issueToken(sh, found, now) });
 }
 function authByToken(ss, p) {
   const u = String(p.username || "").trim();
   if (!u || !p.token) return null;
   const sh = accSheet(ss);
   const found = findAccount(sh, u);
-  if (!found) return null;
+  if (!found || found.data[6] === "停用") return null;
   let tokens = [];
   try { tokens = JSON.parse(found.data[3] || "[]"); } catch (e) { tokens = []; }
   if (tokens.indexOf(sha256hex(String(p.token))) < 0) return null;
@@ -179,7 +353,9 @@ function me(ss, p) {
   if (!a) return json({ ok: false, error: "bad_token" });
   let wallet = {};
   try { wallet = JSON.parse(a.found.data[2] || "{}"); } catch (e) { wallet = {}; }
-  return json({ ok: true, username: a.username, wallet: cleanWallet(wallet) });
+  wallet = cleanWallet(wallet);
+  const gift = claimGift(a.sh, a.found, wallet);
+  return json({ ok: true, username: a.username, wallet: wallet, gift: gift });
 }
 function syncWallet(ss, p, now) {
   const a = authByToken(ss, p);
@@ -187,7 +363,8 @@ function syncWallet(ss, p, now) {
   const wallet = cleanWallet(p.wallet);
   a.sh.getRange(a.found.row, 3).setValue(JSON.stringify(wallet));
   a.sh.getRange(a.found.row, 6).setValue(now);
-  return json({ ok: true, username: a.username, wallet: wallet });
+  const gift = claimGift(a.sh, a.found, wallet);
+  return json({ ok: true, username: a.username, wallet: wallet, gift: gift });
 }
 
 function json(o) {
