@@ -95,6 +95,11 @@ label{font-size:14px;color:#5b7183}
 .note.frame-rainbow::before{content:"🌈🍬"}
 .note.frame-robot{border:3px solid #5fae8a;border-radius:14px;box-shadow:0 0 12px rgba(95,174,138,.45)}
 .note.frame-robot::before{content:"🤖💡"}
+.punch{text-align:center;padding:14px 16px}
+.punch b{color:#33506b}
+.punch .btn{margin:10px 0 4px}
+.punch .btn:disabled{opacity:.6;cursor:default}
+.punch .badge{margin:4px 3px 0}
 /* ===== 主人後台 ===== */
 body.owner .guestonly{display:none!important}
 .ownerbar{text-align:center;margin:26px 0 0}
@@ -133,7 +138,8 @@ input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer
 <div class="plaque" id="plaque"><img id="plaqueImg" alt="分區匾額大圖"><div class="ttl"><h1 id="ttl"></h1><p id="sub"></p></div></div>
 <div class="tabs" id="tabs"></div>
 <div id="status">載入留言中…</div>
-<div class="card">
+<div class="card punch" id="punch" hidden></div>
+<div class="card" id="writeCard">
  <div class="account">
   <div class="ttl2">👤 帳號（註冊後留言，積分跟著帳號走）</div>
   <div class="row" id="accForm">
@@ -501,12 +507,29 @@ function messagesOf(sec){
   }
   return out.reverse();
 }
+function renderPunch(){
+  const box = $("punch"), list = (data && data["今日刷卡"]) || null;
+  box.hidden = !list; if(!list) return;
+  const mine = currentUser && list.find(x=>x.name.trim()===currentUser);
+  const b = act("btn", mine ? "✅ 今天刷過了 "+mine.time : "🪪 刷卡報到 +1 點", punchIn);
+  b.disabled = !!mine;
+  box.replaceChildren(...[el("b",{textContent:"☀️ 今日報到（"+list.length+" 人）"}), owner?null:el("div",{},b),
+    el("div",{}, ...(list.length ? list.map(x=>el("span",{className:"badge"+(x.late?" me":""),textContent:(CREW_FACE[x.name.trim()]||"🙂")+" "+x.name+" "+x.time+(x.late?" 遲到":"")})) : [el("span",{className:"badge",textContent:"還沒有人來，搶第一個吧"})]))].filter(Boolean));
+}
+async function punchIn(){
+  if(!requireLogin("刷卡")) return;
+  if(accMode!=="server") throw new Error("這個帳號只存在這台裝置，請登出後重新註冊或登入");
+  const d = await send({action:"punch", username:currentUser, token:accToken});
+  applyWallet(d.wallet); saveWallet(); buildShop(); renderAccount(); updatePreview(); await load();
+  $("status").textContent = d.late ? "刷卡成功，不過已經過中午，算遲到囉 😆 積分 +1" : "早安！刷卡成功，積分 +1 ⭐";
+}
 function render(){
+  renderPunch();
   const locked = !!SECTIONS.find(x=>x.key===cur).locked;
   const msg = document.getElementById("msg");
   msg.style.display = locked ? "none" : ""; msg.nextElementSibling.style.display = locked ? "none" : "";
   document.getElementById("work").hidden = !(locked && owner);
-  document.querySelector(".card").style.display = locked && owner ? "none" : "";
+  document.getElementById("writeCard").style.display = locked && owner ? "none" : "";
   if(locked && owner){ document.getElementById("list").innerHTML = ""; renderWork(); return; }
   if(locked){ document.getElementById("list").innerHTML = `<div class="empty">🔒 工作進度只有主人和自家 AI 看得到</div>`; return; }
   const q = document.getElementById("search").value.trim();
@@ -582,6 +605,7 @@ function hasMessages(d){
 function mergeSnapshot(d){
   const out = {};
   for(const t of TABS) out[t] = (d && Array.isArray(d[t]) && d[t].length>1) ? d[t] : SNAPSHOT[t];
+  out["今日刷卡"] = (d && d["今日刷卡"]) || null;
   return out;
 }
 async function load(){
@@ -710,7 +734,7 @@ async function renderManage(){
           act("",a.active?"停用":"恢復",async()=>{ if(a.active&&!confirm("要停用 "+a.name+" 嗎？")) return; await ownerApi("setActive",{username:a.name,active:!a.active}); await renderManage(); }))))));
   $("manage").hidden=false;
 }
-[...document.querySelector(".card").children].forEach(x=>{ if(x.id!=="msg" && !x.contains($("search"))) x.classList.add("guestonly"); });
+[...document.getElementById("writeCard").children].forEach(x=>{ if(x.id!=="msg" && !x.contains($("search"))) x.classList.add("guestonly"); });
 $("ownerBtn").onclick=()=>{ if(!owner){ $("ownerDlg").showModal(); return; } doing($("ownerBtn"),async()=>{ try{ await ownerApi("ownerLogout"); }finally{ setOwner(""); buildTabs(); render(); } }); };
 $("ownerNo").onclick=()=>$("ownerDlg").close();
 $("manageBtn").onclick=()=>doing($("manageBtn"),async()=>{ if(!$("manage").hidden){ $("manage").hidden=true; return; } await renderManage(); $("manage").scrollIntoView({behavior:"smooth"}); });

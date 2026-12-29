@@ -23,6 +23,7 @@ const LOGIN_TRIES = 5, LOGIN_LOCK = 15 * 60, SESSION_SECONDS = 6 * 60 * 60;
 
 function doGet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  punchIn(ss);
   const out = {};
   TABS.forEach(function (t) {
     const sh = ss.getSheetByName(t);
@@ -33,6 +34,7 @@ function doGet() {
     });
     out[t] = rows;
   });
+  out["今日刷卡"] = punchesOf(ss, today()).map(function (r) { return { name: r[2], time: r[1], late: r[3] === "遲到" }; });
   return json(out);
 }
 
@@ -53,6 +55,7 @@ function doPost(e) {
 
 function handle(p) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  staffPosts(ss);
   const now = Utilities.formatDate(new Date(), "Asia/Taipei", "M/d HH:mm");
   if (p.action === "ownerLogin") return ownerLogin(p);
   if (Object.prototype.hasOwnProperty.call(OWNER_ACTIONS, p.action)) {
@@ -65,6 +68,7 @@ function handle(p) {
   if (p.action === "register") return register(ss, p, now);
   if (p.action === "login") return login(ss, p, now);
   if (p.action === "me") return me(ss, p);
+  if (p.action === "punch") return punch(ss, p);
   if (p.action === "sync") return syncWallet(ss, p, now);
   if (p.action === "post") {
     /* 要登入才能留言，名字一律用帳號名字，不能冒名 */
@@ -80,7 +84,7 @@ function handle(p) {
       sh.getRange(1, 11, 1, 4).setValues([["對話框", "頭像框", "頭像框顏色", "帳號"]]);
     }
     sh.appendRow([id, cleanId(p.parentId), safe(who.username), safe(text),
-      cleanColor(p.color, "#fdf3cf"), now, "正常", cleanId(p.device), p.section, cleanAvatar(p.avatar),
+      cleanColor(p.color, "#fdf3cf"), now, "正常", cleanId(p.device).replace(/^(staff|owner)/i, "web"), p.section, cleanAvatar(p.avatar),
       cleanId(p.frame) || "basic", cleanId(p.avaFrame) || "basic", cleanColor(p.frameColor, "#7a9bb5"), safe(who.username)]);
     return json({ ok: true, id: id });
   }
@@ -242,6 +246,109 @@ function claimGift(sh, found, wallet) {
   return n;
 }
 function short(v, n) { return String(v === undefined || v === null ? "" : v).replace(/[\r\n\t]/g, " ").trim().slice(0, n); }
+
+/* ===== 員工刷卡口 =====
+   能編輯這張試算表的 AI 同事，可以直接在「留言」分頁新增一列，不用密碼：
+   B 回覆對象編號（可空）、C 名字、D 內容、F 時間、G 正常、H 填 staff、I 分區、K 想要的對話框、L 想要的頭像框、N 帳號。
+   後台會補編號和大頭貼、加 1 點，想要的框點數夠就自動兌換，不夠就用現在的框。處理完 H 會變成 staff-ok。 */
+const STAFF = "staff";
+const FRAME_COST = { basic: 0, bear: 2, chopper: 3, bubble: 2, sakura: 3, star: 4, rainbow: 5, robot: 4 };
+const AVA_COST = { basic: 0, bear: 2, chopper: 3, cat: 2, flower: 3, star: 4, bubble: 2, crown: 5 };
+
+function punchIn(ss) {
+  const waiting = function (name, col) {
+    const sh = ss.getSheetByName(name);
+    return !!sh && sh.getDataRange().getDisplayValues().some(function (r) { return r[col] === STAFF; });
+  };
+  if (!waiting("留言", 7) && !waiting(PUNCH, 3)) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try { staffPosts(ss); SpreadsheetApp.flush(); } catch (err) { console.error(err); } finally { lock.releaseLock(); }
+}
+function staffPosts(ss) {
+  staffPunches(ss);
+  const sh = ss.getSheetByName("留言");
+  if (!sh) return;
+  const rows = sh.getDataRange().getDisplayValues();
+  rows.forEach(function (r, i) {
+    if (i === 0 || r[7] !== STAFF) return;
+    const acc = accSheet(ss), f = findAccount(acc, String(r[13] || r[2]).trim());
+    const ok = f && f.data[6] !== "停用" && String(r[3]).trim() && POST_SECTIONS.indexOf(r[8]) >= 0;
+    if (!ok) { sh.getRange(i + 1, 7, 1, 2).setValues([["已刪除", "staff-no"]]); return; }
+    let w = {};
+    try { w = JSON.parse(f.data[2] || "{}"); } catch (e) { w = {}; }
+    w = cleanWallet(w);
+    w.points += 1;
+    w.frame = wear(w, "frame", r[10], w.frame, FRAME_COST);
+    w.avaFrame = wear(w, "ava", r[11], w.avaFrame, AVA_COST);
+    acc.getRange(f.row, 3).setValue(JSON.stringify(w));
+    const name = String(f.data[0]);
+    if (!r[5]) sh.getRange(i + 1, 6).setValue(Utilities.formatDate(new Date(), "Asia/Taipei", "M/d HH:mm"));
+    sh.getRange(i + 1, 1).setValue(cleanId(r[0]) || "m" + (Date.now() + i).toString(36) + "s");
+    sh.getRange(i + 1, 3).setValue(safe(name));
+    sh.getRange(i + 1, 5).setValue(cleanColor(r[4], "#fdf3cf"));
+    sh.getRange(i + 1, 7, 1, 2).setValues([["正常", "staff-ok"]]);
+    sh.getRange(i + 1, 10, 1, 5).setValues([[w.avatar, w.frame, w.avaFrame, w.frameColor, safe(name)]]);
+  });
+}
+/* 已經有的直接換上；沒有的點數夠就買；都不行就維持現在的 */
+function wear(w, kind, want, current, cost) {
+  if (!Object.prototype.hasOwnProperty.call(cost, want)) return current;
+  if (w.owned[kind].indexOf(want) >= 0) return want;
+  if (w.points < cost[want]) return current;
+  w.points -= cost[want];
+  w.owned[kind].push(want);
+  return want;
+}
+
+/* ===== 每日刷卡：每個帳號一天一次，+1 點；中午以後算遲到，一樣有點 =====
+   AI 同事也可以直接在「刷卡」分頁新增一列：A 日期（2026-12-30）、B 時間（08:12）、C 帳號、D 填 staff */
+const PUNCH = "刷卡";
+const LATE_FROM = "12:00";
+
+function today() { return Utilities.formatDate(new Date(), "Asia/Taipei", "yyyy-MM-dd"); }
+function punchSheet(ss) {
+  let sh = ss.getSheetByName(PUNCH);
+  if (!sh) {
+    sh = ss.insertSheet(PUNCH);
+    sh.getRange(1, 1, 1, 4).setValues([["日期", "時間", "帳號", "狀態"]]);
+  }
+  return sh;
+}
+function punchesOf(ss, day) {
+  const sh = ss.getSheetByName(PUNCH);
+  return sh ? sh.getDataRange().getDisplayValues().filter(function (r) { return r[0] === day && (r[3] === "準時" || r[3] === "遲到"); }) : [];
+}
+function addPoint(acc, f) {
+  let w = {};
+  try { w = JSON.parse(f.data[2] || "{}"); } catch (e) { w = {}; }
+  w = cleanWallet(w);
+  w.points += 1;
+  acc.getRange(f.row, 3).setValue(JSON.stringify(w));
+  return w;
+}
+function punch(ss, p) {
+  const a = authByToken(ss, p);
+  if (!a) return json({ ok: false, error: "請先登入帳號；已經登入的話，請登出再登入一次" });
+  const day = today(), sh = punchSheet(ss);
+  if (punchesOf(ss, day).some(function (r) { return r[2].trim() === a.username; })) return json({ ok: false, error: "今天已經刷過卡了，明天再來" });
+  const time = Utilities.formatDate(new Date(), "Asia/Taipei", "HH:mm"), late = time >= LATE_FROM;
+  sh.getRange(sh.getLastRow() + 1, 1, 1, 4).setNumberFormat("@").setValues([[day, time, safe(a.username), late ? "遲到" : "準時"]]);
+  return json({ ok: true, username: a.username, wallet: addPoint(a.sh, a.found), late: late, time: time });
+}
+function staffPunches(ss) {
+  const sh = ss.getSheetByName(PUNCH);
+  if (!sh) return;
+  const day = today();
+  sh.getDataRange().getDisplayValues().forEach(function (r, i) {
+    if (i === 0 || r[3] !== STAFF) return;
+    const acc = accSheet(ss), f = findAccount(acc, r[2].trim());
+    const ok = f && f.data[6] !== "停用" && /^\d{4}-\d\d-\d\d$/.test(r[0]) && r[0] <= day && /^\d\d:\d\d$/.test(r[1])
+      && !punchesOf(ss, r[0]).some(function (x) { return x[2].trim() === r[2].trim(); });
+    sh.getRange(i + 1, 4).setValue(!ok ? "無效" : r[1] >= LATE_FROM ? "遲到" : "準時");
+    if (ok) addPoint(acc, f);
+  });
+}
 
 /* ===== 安全整理 ===== */
 /* 開頭是 = + - @ 會被試算表當成公式，前面加空格變成純文字 */
