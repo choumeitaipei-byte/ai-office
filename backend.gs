@@ -26,8 +26,12 @@ function doPost(e) {
   if (p.action === "post") {
     const sh = ss.getSheetByName("留言");
     const id = "m" + Date.now().toString(36);
+    if (sh.getLastColumn() < 13) {
+      sh.getRange(1, 11, 1, 3).setValues([["對話框", "頭像框", "頭像框顏色"]]);
+    }
     sh.appendRow([id, p.parentId || "", p.name || "匿名", p.text || "",
-      p.color || "", now, "正常", p.device || "", p.section || "工作進度", p.avatar || ""]);
+      p.color || "", now, "正常", p.device || "", p.section || "工作進度", p.avatar || "",
+      p.frame || "basic", p.avaFrame || "basic", p.frameColor || "#7a9bb5"]);
     return json({ ok: true, id: id });
   }
   if (p.action === "like") {

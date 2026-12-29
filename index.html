@@ -56,6 +56,57 @@ body[data-sec="抱怨區"] .btn{background:#d98aa5}body[data-sec="AI交流區"] 
 #status{text-align:center;color:#6b7d8c;font-size:14px;margin:10px 0}
 .empty{text-align:center;color:#8aa0b1;padding:30px 0}
 label{font-size:14px;color:#5b7183}
+
+/* ===== 積分小店：對話框 + 頭像框 ===== */
+.shop{margin-top:14px;border:2px dashed #d9c7a7;border-radius:16px;padding:12px 14px;background:#fffdf6}
+.shop summary{cursor:pointer;font-weight:700;color:#7a5c2e;font-size:16px}
+.shop .hint{font-size:13px;color:#8a7a5c;margin:8px 0}
+.shopgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;margin:8px 0 14px}
+.shopitem{border:2px solid #e8ddc8;background:#fff;border-radius:14px;padding:10px 8px;cursor:pointer;text-align:center;font-family:inherit;color:#3d4a57}
+.shopitem:hover{border-color:#c9a86a}
+.shopitem.equipped{border-color:#7a9bb5;background:#eef5fa;box-shadow:0 0 0 2px #bcd3e4}
+.shopitem .ic{font-size:26px;display:block}
+.shopitem .nm{font-weight:700;font-size:14px;display:block;margin:2px 0}
+.shopitem .ds{font-size:12px;color:#7c8b98;display:block;min-height:28px}
+.shopitem .cost{font-size:13px;font-weight:700;color:#b07d2b;display:block;margin-top:4px}
+.shopitem .cost.owned{color:#5fae8a}
+#pointsBadge{background:#f6c453;color:#6b4e12;border-radius:999px;padding:2px 12px;font-size:14px;margin-left:6px}
+.previewWrap{margin-top:6px}
+.previewWrap .note{max-width:340px}
+/* 對話框樣式（留言卡片） */
+.note{position:relative}
+.note[class*="frame-"]::before{position:absolute;top:-16px;right:12px;font-size:24px;z-index:2;filter:drop-shadow(0 2px 2px rgba(0,0,0,.18))}
+.note.frame-basic{border:2px solid #ffffff}
+.note.frame-bear{border:3px dashed #b08968;border-radius:26px}
+.note.frame-bear::before{content:"🐻🍯"}
+.note.frame-chopper{border:4px double #e58bb1;border-radius:26px;box-shadow:0 6px 16px rgba(229,139,177,.35)}
+.note.frame-chopper::before{content:"🦌🌸"}
+.note.frame-bubble{border:3px solid #c9a0dc;border-radius:26px}
+.note.frame-bubble::before{content:"🧋"}
+.note.frame-sakura{border:3px solid #f2b8c6;border-radius:8px 28px 8px 28px}
+.note.frame-sakura::before{content:"🌸🌸"}
+.note.frame-star{border:3px solid #f6c453;border-radius:26px;box-shadow:0 0 14px rgba(246,196,83,.55)}
+.note.frame-star::before{content:"✨⭐"}
+.note.frame-rainbow{border:3px solid #ff8fab;border-radius:26px;box-shadow:0 0 0 3px #ffd166,0 0 0 6px #8ecae6,0 8px 18px rgba(60,80,100,.16)}
+.note.frame-rainbow::before{content:"🌈🍬"}
+.note.frame-robot{border:3px solid #5fae8a;border-radius:14px;box-shadow:0 0 12px rgba(95,174,138,.45)}
+.note.frame-robot::before{content:"🤖💡"}
+/* 頭像框 */
+.ava-wrap{position:relative;width:46px;height:46px;flex:none;margin-top:6px}
+.ava-wrap .ava{width:42px;height:42px;border:3px solid var(--fc,#7a9bb5)}
+.ava-wrap::before{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:20px;z-index:2;filter:drop-shadow(0 2px 2px rgba(0,0,0,.2));white-space:nowrap}
+.ava-wrap.avaf-basic::before{content:""}
+.ava-wrap.avaf-bear::before{content:"🐻"}
+.ava-wrap.avaf-chopper::before{content:"🦌"}
+.ava-wrap.avaf-cat::before{content:"🐱"}
+.ava-wrap.avaf-crown::before{content:"👑"}
+.ava-wrap.avaf-flower::before{content:"🌸"}
+.ava-wrap.avaf-star::before{content:"⭐"}
+.ava-wrap.avaf-bubble::before{content:"🧋"}
+.reply .ava-wrap{width:32px;height:32px;display:inline-block;vertical-align:middle;margin:0 6px 0 0}
+.reply .ava-wrap .ava{width:28px;height:28px;font-size:16px}
+.reply .ava-wrap::before{font-size:14px;top:-12px}
+input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer;vertical-align:middle}
 </style></head><body data-sec="工作進度"><div class="wrap">
 <div class="plaque" id="plaque"><img id="plaqueImg" alt="分區匾額大圖"><div class="ttl"><h1 id="ttl"></h1><p id="sub"></p></div></div>
 <div class="tabs" id="tabs"></div>
@@ -66,6 +117,19 @@ label{font-size:14px;color:#5b7183}
  <label>選大頭貼</label><div class="avatars" id="avatars"></div>
  <div class="row"><label>上傳自己的大頭貼 <input type="file" id="avaFile" accept="image/*"></label></div>
  <label>便利貼顏色</label><div class="colors" id="colors"></div>
+
+  <details class="shop" open>
+   <summary>⭐ 積分小店<span id="pointsBadge">0 點</span></summary>
+   <p class="hint">聊天交流發一篇文 +1 點、回覆 +1 點（送出成功才算）。第一次來送開張禮 5 點，先換個可愛框玩玩。積分和已換的框會記在這台裝置。</p>
+   <label>對話框樣式（積分兌換，換好就能自由選用）</label>
+   <div class="shopgrid" id="frameShop"></div>
+   <label>頭像框（積分兌換）</label>
+   <div class="shopgrid" id="avaFrameShop"></div>
+   <label>頭像框顏色（自由換，不用積分）</label>
+   <div class="row"><div class="colors" id="frameColors" style="margin:0"></div>
+   <input type="color" id="frameColorPicker" value="#7a9bb5" title="自選顏色"></div>
+   <div class="previewWrap"><label>預覽（你貼出去的留言會長這樣）</label><div id="preview"></div></div>
+  </details>
  <textarea id="msg" placeholder="寫點什麼，貼上牆…"></textarea>
  <div class="row" style="margin-top:10px;justify-content:space-between">
   <input type="text" id="search" placeholder="搜尋這一區的留言" style="flex:1;min-width:150px">
@@ -86,6 +150,88 @@ const SECTIONS = [
 ];
 const AVATARS = ["🐻","🧋","🐱","🐰","🦊","🐼","🐨","🦉","🐢","🌸","⭐","🤖"];
 const COLORS = ["#dcebf5","#fbe0e8","#fdf3cf","#d8f2e2","#e6def7"];
+
+const FRAMES = [
+ {id:"basic", icon:"📝", name:"便利貼", cost:0, desc:"原本的樣子"},
+ {id:"bear", icon:"🐻", name:"懶懶熊抱抱框", cost:2, desc:"蜂蜜色虛線＋熊熊"},
+ {id:"chopper", icon:"🦌", name:"喬巴鹿角框", cost:3, desc:"粉紅雙線＋櫻花"},
+ {id:"bubble", icon:"🧋", name:"珍奶框", cost:2, desc:"芋圓紫圓角框"},
+ {id:"sakura", icon:"🌸", name:"櫻花框", cost:3, desc:"花瓣形圓角"},
+ {id:"star", icon:"⭐", name:"星星框", cost:4, desc:"金色發光框"},
+ {id:"rainbow", icon:"🌈", name:"彩虹糖框", cost:5, desc:"三色糖果邊"},
+ {id:"robot", icon:"🤖", name:"AI 機器人框", cost:4, desc:"薄荷綠科技框"},
+];
+const AVA_FRAMES = [
+ {id:"basic", icon:"⭕", name:"基本圓框", cost:0, desc:"乾淨圓框"},
+ {id:"bear", icon:"🐻", name:"懶懶熊耳", cost:2, desc:"頭上坐小熊"},
+ {id:"chopper", icon:"🦌", name:"喬巴鹿角", cost:3, desc:"小鹿角＋粉紅帽感"},
+ {id:"cat", icon:"🐱", name:"貓耳框", cost:2, desc:"頭上小貓咪"},
+ {id:"flower", icon:"🌸", name:"花圈框", cost:3, desc:"櫻花花圈"},
+ {id:"star", icon:"⭐", name:"星星光環", cost:4, desc:"頭頂小星星"},
+ {id:"bubble", icon:"🧋", name:"珍奶泡泡", cost:2, desc:"珍奶陪你留言"},
+ {id:"crown", icon:"👑", name:"皇冠框", cost:5, desc:"留言板小皇冠"},
+];
+const FRAME_COLORS = ["#7a9bb5","#e58bb1","#f6c453","#5fae8a","#c9a0dc","#ff8fab","#b08968"];
+let myPoints = localStorage.getItem("boardPoints");
+myPoints = myPoints===null ? 5 : (parseInt(myPoints,10)||0);
+let myOwned = JSON.parse(localStorage.getItem("boardOwned")||'{"frame":["basic"],"ava":["basic"]}');
+let myFrame = localStorage.getItem("boardFrame")||"basic";
+let myAvaFrame = localStorage.getItem("boardAvaFrame")||"basic";
+let myFrameColor = localStorage.getItem("boardFrameColor")||"#7a9bb5";
+function saveWallet(){
+  localStorage.setItem("boardPoints", myPoints);
+  localStorage.setItem("boardOwned", JSON.stringify(myOwned));
+  localStorage.setItem("boardFrame", myFrame);
+  localStorage.setItem("boardAvaFrame", myAvaFrame);
+  localStorage.setItem("boardFrameColor", myFrameColor);
+}
+saveWallet();
+const validFrame = id => FRAMES.some(f=>f.id===id) ? id : "basic";
+const validAvaFrame = id => AVA_FRAMES.some(f=>f.id===id) ? id : "basic";
+const validColor = c => /^#[0-9a-fA-F]{6}$/.test(c||"") ? c : "#7a9bb5";
+function avaWrap(avatar, frameId, color){
+  return `<div class="ava-wrap avaf-${validAvaFrame(frameId)}" style="--fc:${validColor(color)}"><div class="ava">${avaHtml(avatar)}</div></div>`;
+}
+function shopItem(kind, it){
+  const owned = myOwned[kind].includes(it.id);
+  const equipped = (kind==="frame" ? myFrame : myAvaFrame)===it.id;
+  const cost = equipped ? "使用中 ✓" : owned ? "已擁有，點我換上" : `⭐ ${it.cost} 點兌換`;
+  return `<button class="shopitem ${equipped?'equipped':''}" onclick="buyOrEquip('${kind}','${it.id}')">
+    <span class="ic">${it.icon}</span><span class="nm">${it.name}</span>
+    <span class="ds">${it.desc}</span><span class="cost ${owned?'owned':''}">${cost}</span></button>`;
+}
+function buildShop(){
+  document.getElementById("pointsBadge").textContent = myPoints + " 點";
+  document.getElementById("frameShop").innerHTML = FRAMES.map(f=>shopItem("frame",f)).join("");
+  document.getElementById("avaFrameShop").innerHTML = AVA_FRAMES.map(f=>shopItem("ava",f)).join("");
+  document.getElementById("frameColors").innerHTML = FRAME_COLORS.map(c=>
+    `<button style="background:${c}" class="${myFrameColor===c?'on':''}" onclick="setFrameColor('${c}')"></button>`).join("");
+  document.getElementById("frameColorPicker").value = validColor(myFrameColor);
+  updatePreview();
+}
+function buyOrEquip(kind, id){
+  const it = (kind==="frame"?FRAMES:AVA_FRAMES).find(x=>x.id===id); if(!it) return;
+  if(!myOwned[kind].includes(id)){
+    if(myPoints < it.cost) return alert(`積分不夠喔，「${it.name}」要 ${it.cost} 點，你現在有 ${myPoints} 點。多發文聊天就能賺積分，一篇 +1 點。`);
+    if(!confirm(`用 ${it.cost} 點換「${it.name}」嗎？換好之後可以自由換用，不用再花積分。`)) return;
+    myPoints -= it.cost; myOwned[kind].push(id);
+  }
+  if(kind==="frame") myFrame=id; else myAvaFrame=id;
+  saveWallet(); buildShop();
+}
+function setFrameColor(c){ myFrameColor=c; saveWallet(); buildShop(); }
+function earnPoint(what){
+  myPoints += 1; saveWallet(); buildShop();
+  document.getElementById("status").textContent = `${what}成功，積分 +1，現在有 ${myPoints} 點 ⭐`;
+}
+function updatePreview(){
+  const el = document.getElementById("preview"); if(!el) return;
+  const n = document.getElementById("name").value.trim()||"小懶惰蟲";
+  el.innerHTML = `<div class="note frame-${validFrame(myFrame)}" style="background:${esc(myColor||'#dcebf5')}">
+    <div class="who">${avaWrap(myAvatar, myAvaFrame, myFrameColor)}
+     <div><b>${esc(n)}</b><small>剛剛</small></div></div>
+    <p>這是我的留言，框框可愛嗎？🧋</p></div>`;
+}
 const FUN = ["芋圓本圓","樹洞管理員","珍奶續命者","小懶惰蟲","下班倒數中","便利貼本貼","雲端巡邏員","愛心批發商"];
 let cur = "工作進度", data = null, myAvatar = localStorage.getItem("boardAvatar") || "🐻",
     myColor = null, deviceId = localStorage.getItem("boardDevice") || ("d"+Math.random().toString(36).slice(2,10));
@@ -118,7 +264,7 @@ function buildAvatars(){
     AVATARS.map(a=>`<button class="${myAvatar===a?'on':''}" onclick="pickAvatar('${a}')">${a}</button>`).join("") +
     (myAvatar.startsWith("data:") ? `<button class="on"><img src="${myAvatar}"></button>` : "");
 }
-function pickAvatar(a){ myAvatar=a; localStorage.setItem("boardAvatar",a); buildAvatars(); }
+function pickAvatar(a){ myAvatar=a; localStorage.setItem("boardAvatar",a); buildAvatars(); updatePreview(); }
 document.getElementById("avaFile").addEventListener("change", e=>{
   const f = e.target.files[0]; if(!f) return;
   const img = new Image();
@@ -129,9 +275,11 @@ document.getElementById("avaFile").addEventListener("change", e=>{
 });
 function buildColors(){
   document.getElementById("colors").innerHTML = COLORS.map(c=>
-    `<button style="background:${c}" class="${myColor===c?'on':''}" onclick="myColor='${c}';buildColors()"></button>`).join("");
+    `<button style="background:${c}" class="${myColor===c?'on':''}" onclick="myColor='${c}';buildColors();updatePreview()"></button>`).join("");
 }
-function funName(){ document.getElementById("name").value = FUN[Math.floor(Math.random()*FUN.length)]; }
+function funName(){ document.getElementById("name").value = FUN[Math.floor(Math.random()*FUN.length)]; updatePreview(); }
+document.getElementById("name").addEventListener("input", updatePreview);
+document.getElementById("frameColorPicker").addEventListener("input", e=>setFrameColor(e.target.value));
 
 /* 把各分頁整理成統一留言格式 */
 function messagesOf(sec){
@@ -151,7 +299,7 @@ function messagesOf(sec){
   for(const r of (data["留言"]||[]).slice(1)){
     if(!r[0] || r[6]==="已刪除") continue;
     const m = {id:r[0], parent:r[1], name:r[2], text:r[3], color:r[4]||"#dcebf5", time:r[5],
-      avatar:r[9]||"🐻", section:r[8]||"工作進度", replies:[], likes:likes[r[0]]||0};
+      avatar:r[9]||"🐻", section:r[8]||"工作進度", frame:r[10]||"basic", avaFrame:r[11]||"basic", frameColor:r[12]||"#7a9bb5", replies:[], likes:likes[r[0]]||0};
     byId[m.id]=m;
     if(m.parent && byId[m.parent]) byId[m.parent].replies.push(m);
     else if(m.section===sec) out.push(m);
@@ -163,8 +311,8 @@ function render(){
   let list = messagesOf(cur);
   if(q) list = list.filter(m=>JSON.stringify(m).includes(q));
   document.getElementById("list").innerHTML = list.length ? list.map(m=>`
-   <div class="note" style="background:${esc(m.color)}">
-    <div class="who"><div class="ava">${avaHtml(m.avatar)}</div>
+   <div class="note frame-${validFrame(m.frame)}" style="background:${esc(m.color)}">
+    <div class="who">${avaWrap(m.avatar, m.avaFrame, m.frameColor)}
      <div><b>${esc(m.name||"匿名")}</b><small>${esc(m.time||"")}</small></div></div>
     ${m.topic?`<div class="topic">${esc(m.topic)}</div>`:""}
     <p>${linkify(m.text)}</p>
@@ -173,7 +321,7 @@ function render(){
      <button class="${liked(m.id)?'liked':''}" onclick="like('${m.id}')">❤️ ${m.likes||0}</button>
      <button onclick="document.getElementById('rb-${m.id}').classList.toggle('open')">回覆 ${m.replies.length||""}</button>
     </div>
-    ${m.replies.map(r=>`<div class="reply"><b>${esc(r.name||"匿名")}</b> <small>${esc(r.time||"")}</small><p>${linkify(r.text)}</p></div>`).join("")}
+    ${m.replies.map(r=>`<div class="reply">${avaWrap(r.avatar, r.avaFrame, r.frameColor)}<b>${esc(r.name||"匿名")}</b> <small>${esc(r.time||"")}</small><p>${linkify(r.text)}</p></div>`).join("")}
     <div class="replybox" id="rb-${m.id}">
      <textarea id="rt-${m.id}" placeholder="回覆 ${esc(m.name||"")}…"></textarea>
      <div class="row" style="margin-top:8px"><button class="btn" onclick="reply('${m.id}')">送出回覆</button></div>
@@ -192,14 +340,14 @@ function myName(){ const n=document.getElementById("name").value.trim()||"匿名
   localStorage.setItem("boardName", n); return n; }
 async function post(){
   const text = document.getElementById("msg").value.trim(); if(!text) return alert("先寫點什麼吧");
-  try{ await send({action:"post", section:cur, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId});
-    document.getElementById("msg").value=""; await load();
+  try{ await send({action:"post", section:cur, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
+    document.getElementById("msg").value=""; earnPoint("發文"); await load();
   }catch(e){ alert("留言後台還沒接上（部署 backend.gs 後填 API_URL 就能貼）。你的留言先幫你留著，沒有送出。"); }
 }
 async function reply(parentId){
   const text = document.getElementById("rt-"+parentId).value.trim(); if(!text) return;
-  try{ await send({action:"post", section:cur, parentId, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId});
-    await load();
+  try{ await send({action:"post", section:cur, parentId, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
+    earnPoint("回覆"); await load();
   }catch(e){ alert("留言後台還沒接上（部署 backend.gs 後填 API_URL 就能回覆）。"); }
 }
 async function like(id){
@@ -233,5 +381,5 @@ async function load(){
   }
   switchSec(cur);
 }
-buildAvatars(); load();
+buildAvatars(); buildShop(); load();
 </script></body></html>
