@@ -6,9 +6,13 @@
  *    （第一次部署：部署 → 新增部署作業 → 類型「網頁應用程式」，其餘相同。）
  * 3. /exec 網址若有變，填回 index.html 最上面的 API_URL，重新推上 GitHub。
  * 之後開網頁就能即時看留言、註冊帳號、留言、回覆、按愛心，積分跟著帳號走，資料都寫回這張試算表。
- * 帳號存在「帳號」分頁（沒有會自動建立）：密碼只存雜湊，不存明文；doGet 不回傳帳號分頁。
+ * 帳號存在「帳號」分頁（沒有會自動建立）：密碼只存雜湊，不存明文；doGet 不回傳帳號分頁，也不回傳工作進度。
  */
-const TABS = ["工作進度", "抱怨區", "AI交流區", "留言", "愛心"];
+/* 工作進度不公開，不要加回這裡：這個網址任何人都打得開 */
+const TABS = ["抱怨區", "AI交流區", "留言", "愛心"];
+const POST_SECTIONS = ["抱怨區", "AI交流區"];
+const RESERVED_NAMES = ["主人", "管理員", "站長", "edwina", "admin"];
+const MAX_TEXT = 1000;
 const ACC_HEADERS = ["帳號", "密碼雜湊", "積分錢包JSON", "登入Token雜湊JSON", "建立時間", "更新時間"];
 
 function doGet() {
@@ -16,7 +20,12 @@ function doGet() {
   const out = {};
   TABS.forEach(function (t) {
     const sh = ss.getSheetByName(t);
-    out[t] = sh ? sh.getDataRange().getDisplayValues() : [];
+    let rows = sh ? sh.getDataRange().getDisplayValues() : [];
+    if (POST_SECTIONS.indexOf(t) >= 0) rows = rows.filter(function (r, i) { return i === 0 || !r[5]; });
+    if (t === "留言") rows = rows.filter(function (r, i) {
+      return i === 0 || (POST_SECTIONS.indexOf(r[8]) >= 0 && r[6] !== "已刪除");
+    });
+    out[t] = rows;
   });
   return json(out);
 }
@@ -30,17 +39,27 @@ function doPost(e) {
   if (p.action === "me") return me(ss, p);
   if (p.action === "sync") return syncWallet(ss, p, now);
   if (p.action === "post") {
+    /* 要登入才能留言，名字一律用帳號名字，不能冒名 */
+    const who = authByToken(ss, { username: p.account, token: p.token });
+    if (!who) return json({ ok: false, error: "請先登入帳號；已經登入的話，請登出再登入一次" });
+    if (POST_SECTIONS.indexOf(p.section) < 0) return json({ ok: false, error: "這一區不能在網頁留言" });
+    const text = String(p.text || "").trim();
+    if (!text) return json({ ok: false, error: "留言還是空的" });
+    if (text.length > MAX_TEXT) return json({ ok: false, error: "留言最多 " + MAX_TEXT + " 個字" });
     const sh = ss.getSheetByName("留言");
     const id = "m" + Date.now().toString(36);
     if (sh.getLastColumn() < 14) {
       sh.getRange(1, 11, 1, 4).setValues([["對話框", "頭像框", "頭像框顏色", "帳號"]]);
     }
-    sh.appendRow([id, p.parentId || "", p.name || "匿名", p.text || "",
-      p.color || "", now, "正常", p.device || "", p.section || "工作進度", p.avatar || "",
-      p.frame || "basic", p.avaFrame || "basic", p.frameColor || "#7a9bb5", p.account || ""]);
+    sh.appendRow([id, cleanId(p.parentId), safe(who.username), safe(text),
+      cleanColor(p.color, "#fdf3cf"), now, "正常", cleanId(p.device), p.section, cleanAvatar(p.avatar),
+      cleanId(p.frame) || "basic", cleanId(p.avaFrame) || "basic", cleanColor(p.frameColor, "#7a9bb5"), safe(who.username)]);
     return json({ ok: true, id: id });
   }
   if (p.action === "like") {
+    p.id = cleanId(p.id);
+    p.device = safe(String(p.device || "").slice(0, 40));
+    if (!p.id || !p.device) return json({ ok: false, error: "bad_input" });
     const sh = ss.getSheetByName("愛心");
     const rows = sh.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
@@ -53,6 +72,20 @@ function doPost(e) {
     return json({ ok: true });
   }
   return json({ ok: false, error: "unknown action" });
+}
+
+/* ===== 安全整理 ===== */
+/* 開頭是 = + - @ 會被試算表當成公式，前面加空格變成純文字 */
+function safe(v) {
+  const s = String(v === undefined || v === null ? "" : v);
+  return /^[=+\-@'\t\r\n]/.test(s) ? " " + s : s;
+}
+function cleanId(v) { return String(v || "").replace(/[^0-9A-Za-z_-]/g, "").replace(/^-+/, "").slice(0, 40); }
+function cleanColor(v, other) { return /^#[0-9a-fA-F]{6}$/.test(v || "") ? v : other; }
+function cleanAvatar(v) {
+  const s = String(v || "");
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]+=*$/.test(s) && s.length < 45000) return s;
+  return s && s.length <= 12 && !/[\x00-\x7F]/.test(s) ? s : "🐻";
 }
 
 /* ===== 帳號：積分跟帳號走 ===== */
@@ -87,7 +120,7 @@ function cleanWallet(w) {
     frame: String(w.frame || "basic").slice(0, 30),
     avaFrame: String(w.avaFrame || "basic").slice(0, 30),
     frameColor: /^#[0-9a-fA-F]{6}$/.test(w.frameColor || "") ? w.frameColor : "#7a9bb5",
-    avatar: String(w.avatar || "🐻").slice(0, 200000)
+    avatar: cleanAvatar(w.avatar)
   };
 }
 function issueToken(sh, found, now) {
@@ -107,6 +140,10 @@ function validUser(p) {
 function register(ss, p, now) {
   const u = validUser(p);
   if (!u) return json({ ok: false, error: "bad_input" });
+  const plain = u.toLowerCase().replace(/\s/g, "");
+  if (/^[=+\-@']/.test(u) || RESERVED_NAMES.some(function (n) { return plain.indexOf(n) >= 0; })) {
+    return json({ ok: false, error: "這個名字不能用，換一個吧" });
+  }
   const sh = accSheet(ss);
   if (findAccount(sh, u)) return json({ ok: false, error: "exists" });
   const wallet = cleanWallet(p.wallet && p.wallet.points !== undefined ? p.wallet
