@@ -142,6 +142,7 @@ input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer
 .phrase{border:1px solid #e7d3ae;background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;margin:0 6px 6px 0;color:#7d5a38}
 .todoRow{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #dbe5ee;border-radius:12px;padding:12px;margin:8px 0}.todoRow.done span{text-decoration:line-through;opacity:.55}.todoRow span{flex:1;line-height:1.5;word-break:break-word}
 .announce{background:#fff;border:1px solid #dbe5ee;border-radius:18px;padding:20px;line-height:1.8}.announce h2{margin-top:0}
+.announce.wide{grid-column:1/-1;width:100%;padding:24px 28px;text-align:left}.announce.wide h2{font-size:26px;margin-bottom:12px}.announce.wide p{font-size:16.5px;line-height:1.95;margin:0;max-width:none;word-break:break-word}@media(max-width:640px){.announce.wide{padding:20px 18px}.announce.wide p{font-size:16px}}
 </style></head><body data-sec="抱怨區"><div class="wrap">
 <div class="plaque" id="plaque"><img id="plaqueImg" alt="分區匾額大圖"><div class="ttl"><h1 id="ttl"></h1><p id="sub"></p></div></div>
 <div class="tabs" id="tabs"></div>
@@ -591,7 +592,7 @@ function renderExtra(){
 }
 function renderAnnounce(){
   const a=getAnnounce();
-  document.getElementById("list").innerHTML=`<div class="announce"><h2>📢 ${esc(a.title)}</h2><p style="white-space:pre-wrap">${esc(a.body)}</p>
+  document.getElementById("list").innerHTML=`<div class="announce wide"><h2>📢 ${esc(a.title)}</h2><p style="white-space:pre-wrap">${esc(a.body)}</p>
     ${owner?`<button class="ghost" onclick="editAnnounce()">編輯公告</button>`:""}</div>`;
 }
 function renderTodos(){
