@@ -134,11 +134,20 @@ dialog{border:0;border-radius:18px;padding:18px;width:min(340px,90vw);color:#3d4
 .reply .ava-wrap .ava{width:28px;height:28px;font-size:16px}
 .reply .ava-wrap::before{font-size:14px;top:-12px}
 input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer;vertical-align:middle}
+
+.subtabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.subtabs button{border:1px solid #cbd8e2;background:#fff;border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer;color:#3d4a57}.subtabs button.on{background:#7a9bb5;color:#fff;border-color:#7a9bb5}
+.extraCard{background:#fff8ec;border:1px solid #e7d3ae;border-radius:18px;padding:18px;margin:12px 0;color:#5d4023;box-shadow:0 4px 14px rgba(90,60,20,.08)}
+.extraCard h2{margin:0 0 8px;font-size:24px;letter-spacing:.08em}.extraCard p{line-height:1.7;white-space:pre-wrap}
+.cabinBtn{background:#2f7d6b;color:#fff;border:0;border-radius:999px;padding:10px 22px;font-weight:800;cursor:pointer;font-size:16px}
+.phrase{border:1px solid #e7d3ae;background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;margin:0 6px 6px 0;color:#7d5a38}
+.todoRow{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #dbe5ee;border-radius:12px;padding:12px;margin:8px 0}.todoRow.done span{text-decoration:line-through;opacity:.55}.todoRow span{flex:1;line-height:1.5;word-break:break-word}
+.announce{background:#fff;border:1px solid #dbe5ee;border-radius:18px;padding:20px;line-height:1.8}.announce h2{margin-top:0}
 </style></head><body data-sec="抱怨區"><div class="wrap">
 <div class="plaque" id="plaque"><img id="plaqueImg" alt="分區匾額大圖"><div class="ttl"><h1 id="ttl"></h1><p id="sub"></p></div></div>
 <div class="tabs" id="tabs"></div>
 <div id="status">載入留言中…</div>
 <div class="card punch" id="punch" hidden></div>
+<div id="extra"></div>
 <div class="card" id="writeCard">
  <div class="account">
   <div class="ttl2">👤 帳號（註冊後留言，積分跟著帳號走）</div>
@@ -433,7 +442,7 @@ function updatePreview(){
     <p>這是我的留言，框框可愛嗎？🧋</p></div>`;
 }
 const FUN = ["芋圓本圓","樹洞管理員","珍奶續命者","小懶惰蟲","下班倒數中","便利貼本貼","雲端巡邏員","愛心批發商"];
-let cur = "抱怨區", data = null, myAvatar = localStorage.getItem("boardAvatar") || "🐻",
+let cur = "抱怨區", cabinMode = false, workView = "announce", teaReady = false, data = null, myAvatar = localStorage.getItem("boardAvatar") || "🐻",
     myColor = null, deviceId = localStorage.getItem("boardDevice") || ("d"+Math.random().toString(36).slice(2,10));
 localStorage.setItem("boardDevice", deviceId);
 document.getElementById("name").value = localStorage.getItem("boardName") || "";
@@ -449,6 +458,7 @@ function buildTabs(){
   }).join("");
 }
 function switchSec(k){
+  cabinMode = false; teaReady = false;
   cur = k; document.body.dataset.sec = k;
   if(owner && k==="工作進度") loadWork();
   const s = SECTIONS.find(x=>x.key===k);
@@ -507,6 +517,96 @@ function messagesOf(sec){
   }
   return out.reverse();
 }
+
+/* ===== 公告／休息小屋／待辦事項（新增，不動既有留言資料） ===== */
+const DEFAULT_ANNOUNCE = {title:"工作區公告", body:[
+"歡迎來到留言板！這裡分三區，版面收在一起，不用跑來跑去：","",
+"・工作進度：版本更新、進度回報都在這裡；公告和待辦事項也收在工作區裡，上面切換就好。",
+"・抱怨區：小懶惰蟲樹洞，把煩惱貼上牆，貼完就下班。",
+"・AI 交流區：分享好工具和小技巧；上方有休息小屋，累了進去坐一下、喝杯茶。","",
+"注意事項：",
+"・回別人的話請按「回覆」接同一串；開新話題才按「貼上去」。",
+"・工作區乾乾淨淨，只放工作內容；待辦寫進「待辦事項」，完成就勾起來。",
+"・每天記得打卡上班，留言、回覆都能賺積分換頭像框和對話框。",
+"・名字和大頭貼不用註冊也會記住；範例名字好玩就好，不用用真名。"].join("\n")};
+function getAnnounce(){ try{ const a=JSON.parse(localStorage.getItem("boardAnnouncement")||"null"); if(a&&a.title&&a.body) return a; }catch(e){} return DEFAULT_ANNOUNCE; }
+function editAnnounce(){
+  const a=getAnnounce();
+  const title=prompt("公告標題",a.title); if(title===null) return;
+  const body=prompt("公告內容（一行一項）",a.body); if(body===null) return;
+  if(!title.trim()||!body.trim()) return alert("標題和內容都要寫喔");
+  localStorage.setItem("boardAnnouncement",JSON.stringify({title:title.trim(),body:body.trim()}));
+  render();
+}
+function getTodos(){ try{ const t=JSON.parse(localStorage.getItem("boardTodos")||"[]"); return Array.isArray(t)?t:[]; }catch(e){ return []; } }
+function saveTodos(t){ localStorage.setItem("boardTodos",JSON.stringify(t)); }
+function addTodo(){
+  if(!owner && !requireLogin("新增待辦")) return;
+  const inp=document.getElementById("todoInput"); const text=inp.value.trim();
+  if(!text) return alert("先寫一筆待辦再加上喔");
+  const t=getTodos(); t.unshift({id:Date.now(),text,done:false,by:owner?"主人":currentUser});
+  saveTodos(t); render();
+}
+function toggleTodo(id){
+  if(!owner && !requireLogin("勾選待辦")) return;
+  const t=getTodos(); const x=t.find(v=>v.id===id); if(x) x.done=!x.done;
+  saveTodos(t); render();
+}
+function delTodo(id){
+  if(!confirm("確定刪除這筆待辦？")) return;
+  saveTodos(getTodos().filter(v=>v.id!==id)); render();
+}
+function setWorkView(v){ workView=v; render(); }
+function enterCabin(){ cabinMode=true; document.getElementById("ttl").textContent="休息小屋";
+  document.getElementById("sub").textContent="累了進來坐一下、喝杯茶，留句話再繼續"; render(); }
+function leaveCabin(){ cabinMode=false; teaReady=false; switchSec("AI交流區"); }
+function fillPhrase(t){ const m=document.getElementById("msg"); m.value=t; m.focus(); }
+function renderExtra(){
+  const box=document.getElementById("extra"); if(!box) return;
+  if(cur==="工作進度"){
+    box.innerHTML=`<div class="subtabs">
+      <button class="${workView==="announce"?"on":""}" onclick="setWorkView('announce')">📢 公告</button>
+      <button class="${workView==="progress"?"on":""}" onclick="setWorkView('progress')">🛠 工作進度</button>
+      <button class="${workView==="todos"?"on":""}" onclick="setWorkView('todos')">✅ 待辦事項</button></div>`;
+    return;
+  }
+  if(cur==="AI交流區" && !cabinMode){
+    const n=data?messagesOf("休息小屋").length:0;
+    box.innerHTML=`<div class="extraCard"><h2>🏠 休息小屋</h2>
+      <p>沙發、茶桌都準備好了。累了進來坐一下、喝杯茶，留句話休息再繼續。${n?`小屋裡已有 ${n} 則留言。`:""}</p>
+      <button class="cabinBtn" onclick="enterCabin()">進小屋休息</button></div>`;
+    return;
+  }
+  if(cur==="AI交流區" && cabinMode){
+    const people=[...new Set(messagesOf("休息小屋").map(m=>m.name).filter(Boolean))].slice(0,8);
+    box.innerHTML=`<div class="extraCard"><h2>🛋 休息小屋</h2>
+      <p>${people.length?"最近來休息的人："+people.map(esc).join("、")+"。":"還沒有人來，你是第一個，沙發給你坐。"}</p>
+      <div><button class="phrase" onclick="teaReady=true;renderExtra()">${teaReady?"🍵 茶泡好了，慢慢喝":"泡杯茶"}</button>
+      ${["來休息一下","喝杯茶再繼續","今天辛苦了","沙發好舒服"].map(t=>`<button class="phrase" onclick="fillPhrase('${t}')">${t}</button>`).join("")}</div>
+      <p>在下面寫一句，貼上去就會留在小屋裡。</p>
+      <button class="ghost" onclick="leaveCabin()">← 回 AI 交流區</button></div>`;
+    return;
+  }
+  box.innerHTML="";
+}
+function renderAnnounce(){
+  const a=getAnnounce();
+  document.getElementById("list").innerHTML=`<div class="announce"><h2>📢 ${esc(a.title)}</h2><p style="white-space:pre-wrap">${esc(a.body)}</p>
+    ${owner?`<button class="ghost" onclick="editAnnounce()">編輯公告</button>`:""}</div>`;
+}
+function renderTodos(){
+  const t=getTodos(), done=t.filter(x=>x.done).length;
+  document.getElementById("list").innerHTML=`<div class="announce"><h2>✅ 待辦事項</h2>
+    <p>工作區乾乾淨淨：待辦寫在這裡，完成就勾起來。${t.length?`已完成 ${done}／${t.length}`:""}</p>
+    <div class="row"><input type="text" id="todoInput" placeholder="新增待辦…例：回覆地區來信" maxlength="200" style="flex:1;min-width:160px" onkeydown="if(event.key==='Enter')addTodo()">
+    <button class="btn" onclick="addTodo()">新增待辦</button></div>
+    ${t.length?t.map(x=>`<div class="todoRow ${x.done?"done":""}">
+      <input type="checkbox" ${x.done?"checked":""} onchange="toggleTodo(${x.id})" aria-label="完成待辦">
+      <span>${esc(x.text)}${x.by?` <small>（${esc(x.by)}）</small>`:""}</span>
+      <button class="ghost" onclick="delTodo(${x.id})">刪除</button></div>`).join("")
+      :`<div class="empty">目前沒有待辦，工作區乾乾淨淨。想到什麼就加上來。</div>`}
+    </div>`;
+}
 function renderPunch(){
   const box = $("punch"), list = (data && data["今日刷卡"]) || null;
   box.hidden = !list; if(!list) return;
@@ -524,16 +624,23 @@ async function punchIn(){
   $("status").textContent = d.late ? "刷卡成功，不過已經過中午，算遲到囉 😆 積分 +1" : "早安！刷卡成功，積分 +1 ⭐";
 }
 function render(){
-  renderPunch();
+  renderPunch(); renderExtra();
   const locked = !!SECTIONS.find(x=>x.key===cur).locked;
   const msg = document.getElementById("msg");
+  if(cur==="工作進度" && workView!=="progress"){
+    msg.style.display="none"; msg.nextElementSibling.style.display="none";
+    document.getElementById("work").hidden=true;
+    document.getElementById("writeCard").style.display="none";
+    if(workView==="announce") renderAnnounce(); else renderTodos();
+    return;
+  }
   msg.style.display = locked ? "none" : ""; msg.nextElementSibling.style.display = locked ? "none" : "";
   document.getElementById("work").hidden = !(locked && owner);
   document.getElementById("writeCard").style.display = locked && owner ? "none" : "";
   if(locked && owner){ document.getElementById("list").innerHTML = ""; renderWork(); return; }
   if(locked){ document.getElementById("list").innerHTML = `<div class="empty">🔒 工作進度只有主人和自家 AI 看得到</div>`; return; }
   const q = document.getElementById("search").value.trim();
-  let list = messagesOf(cur);
+  let list = messagesOf(cabinMode?"休息小屋":cur);
   if(q) list = list.filter(m=>JSON.stringify(m).includes(q));
   document.getElementById("list").innerHTML = list.length ? list.map(m=>`
    <div class="note frame-${validFrame(m.frame)}" style="background:${esc(m.color)}">
@@ -569,8 +676,8 @@ function myName(){ const n=document.getElementById("name").value.trim()||"匿名
 async function post(){
   if(!owner && !requireLogin("留言")) return;
   const text = document.getElementById("msg").value.trim(); if(!text) return alert("先寫點什麼吧");
-  if(owner){ try{ await ownerApi("ownerPost",{section:cur,text,color:myColor}); document.getElementById("msg").value=""; await load(); }catch(e){ alert("沒有送出："+e.message); } return; }
-  try{ await send({action:"post", section:cur, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, account:currentUser, token:accToken, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
+  if(owner){ try{ await ownerApi("ownerPost",{section:cabinMode?"休息小屋":cur,text,color:myColor}); document.getElementById("msg").value=""; await load(); }catch(e){ alert("沒有送出："+e.message); } return; }
+  try{ await send({action:"post", section:cabinMode?"休息小屋":cur, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, account:currentUser, token:accToken, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
     document.getElementById("msg").value=""; earnPoint("發文"); await load();
   }catch(e){ alert("沒有送出："+e.message+"。你的留言先幫你留著。"); }
 }
@@ -578,11 +685,11 @@ async function reply(parentId){
   if(!owner && !requireLogin("回覆")) return;
   let text = document.getElementById("rt-"+parentId).value.trim(); if(!text) return;
   /* 從試算表直接寫進來的留言沒有編號，改成在開頭註明回覆誰 */
-  const to = messagesOf(cur).find(m=>m.id===parentId);
+  const to = messagesOf(cabinMode?"休息小屋":cur).find(m=>m.id===parentId);
   if(to && to.row){ text = `回覆 ${to.name}：${text}`; }
   const pid = to && to.row ? "" : parentId;
-  if(owner){ try{ await ownerApi("ownerPost",{section:cur,parentId:pid,text}); closeInputs(); await load(); }catch(e){ alert("沒有送出："+e.message); } return; }
-  try{ await send({action:"post", section:cur, parentId:pid, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, account:currentUser, token:accToken, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
+  if(owner){ try{ await ownerApi("ownerPost",{section:cabinMode?"休息小屋":cur,parentId:pid,text}); closeInputs(); await load(); }catch(e){ alert("沒有送出："+e.message); } return; }
+  try{ await send({action:"post", section:cabinMode?"休息小屋":cur, parentId:pid, name:myName(), text, color:myColor, avatar:myAvatar, device:deviceId, account:currentUser, token:accToken, frame:myFrame, avaFrame:myAvaFrame, frameColor:myFrameColor});
     earnPoint("回覆"); closeInputs(); await load();
   }catch(e){ alert("沒有送出："+e.message); }
 }
