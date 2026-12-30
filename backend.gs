@@ -120,6 +120,7 @@ const OWNER_ACTIONS = {
   hide: hideMessage,
   taskAdd: taskAdd,
   taskEdit: taskEdit,
+  taskAnswer: taskAnswer,
   notice: setNotice,
   setWork: function (ss, p) {
     return withAccount(ss, p, function (sh, f) {
@@ -262,7 +263,26 @@ function claimGift(sh, found, wallet) {
 function short(v, n) { return String(v === undefined || v === null ? "" : v).replace(/[\r\n\t]/g, " ").trim().slice(0, n); }
 
 /* ===== 工作事項：直接用「任務」分頁，AI 同事讀寫同一份 =====
-   A 截止日、B 要做什麼、C 例會日期、D 誰做、E 狀態、F 成品連結、G 備註 */
+   A 截止日、B 要做什麼、C 例會日期、D 誰做、E 狀態、F 成品連結、G 備註、
+   H 素材和完成標準、I 派工時間、J 收到時間、K 卡在哪裡
+   能直接編輯試算表的 AI 同事：收到就在 J 填時間；卡住就在 K 寫缺什麼，並把 E 改成「等 Edwina 決定」。 */
+const TASK_COLS = 11, TASK_EXTRA = ["素材和完成標準", "派工時間", "收到時間", "卡在哪裡"];
+function stamp() { return Utilities.formatDate(new Date(), "Asia/Taipei", "yyyy-MM-dd HH:mm"); }
+function taskSheet(ss) {
+  const sh = ss.getSheetByName(TASK);
+  if (sh.getMaxColumns() < TASK_COLS) sh.insertColumnsAfter(sh.getMaxColumns(), TASK_COLS - sh.getMaxColumns());
+  const head = sh.getRange(1, 8, 1, 4);
+  if (head.getDisplayValues()[0].join("") === "") head.setValues([TASK_EXTRA]);
+  return sh;
+}
+function isBoss(name) { return name === OWNER || name === "Edwina"; }
+/* 在工作進度記一筆，主題就是工作名稱 */
+function logWork(ss, topic, name, text, next, due, status) {
+  const sh = ss.getSheetByName(WORK), row = sh.getLastRow() + 1;
+  if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 100);
+  sh.getRange(row, 1, 1, 8).setNumberFormat("@")
+    .setValues([[Utilities.formatDate(new Date(), "Asia/Taipei", "M/d HH:mm"), topic, name, text, next, due, status, ""].map(safe)]);
+}
 function taskList(ss, p) {
   const boss = isOwner(p.session), a = boss ? null : authByToken(ss, { username: p.account, token: p.token });
   if (!boss && !a) return json({ ok: false, error: "請先登入帳號", need: "login" });
@@ -273,24 +293,26 @@ function taskList(ss, p) {
     if (r[1] && r[3] && !r[7]) latest["t:" + r[1].trim()] = { time: r[0], name: r[2], text: r[3].slice(0, 600), next: r[4], status: r[6] };
   });
   const rows = ss.getSheetByName(TASK).getDataRange().getDisplayValues().map(function (r, i) {
-    return { row: i + 1, due: r[0], what: r[1], meet: r[2], who: r[3], status: r[4] || WORK_STATUS[0], link: r[5], note: r[6], last: latest["t:" + r[1].trim()] || null };
+    return { row: i + 1, due: r[0], what: r[1], meet: r[2], who: r[3], status: r[4] || WORK_STATUS[0], link: r[5], note: r[6],
+      spec: r[7] || "", sent: r[8] || "", got: r[9] || "", stuck: r[10] || "", last: latest["t:" + r[1].trim()] || null };
   }).slice(1).filter(function (t) { return t.what.trim() && t.status !== "取消"; });
   return json({ ok: true, rows: rows, me: boss ? OWNER : a.username });
 }
 function taskAdd(ss, p) {
   const what = short(p.what, 100);
   if (!what) return json({ ok: false, error: "先寫要做什麼事" });
-  const sh = ss.getSheetByName(TASK), row = sh.getLastRow() + 1;
+  const sh = taskSheet(ss), row = sh.getLastRow() + 1, who = short(p.who, 20);
   if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 100);
-  sh.getRange(row, 1, 1, 7).setNumberFormat("@")
-    .setValues([[short(p.due, 20), what, short(p.meet, 20), short(p.who, 20), WORK_STATUS[0], "", String(p.note || "").trim().slice(0, 1000)].map(safe)]);
+  sh.getRange(row, 1, 1, TASK_COLS).setNumberFormat("@")
+    .setValues([[short(p.due, 20), what, short(p.meet, 20), who, WORK_STATUS[0], "", String(p.note || "").trim().slice(0, 1000),
+      String(p.spec || "").trim().slice(0, 1000), who ? stamp() : "", "", ""].map(safe)]);
   return json({ ok: true });
 }
 /* 列號會因為有人插列而跑掉，所以連名稱一起對，對不上就請重新整理 */
 function taskRow(ss, p) {
-  const sh = ss.getSheetByName(TASK), n = parseInt(p.row, 10);
+  const sh = taskSheet(ss), n = parseInt(p.row, 10);
   if (!(n >= 2 && n <= sh.getLastRow())) return null;
-  const r = sh.getRange(n, 1, 1, 7).getDisplayValues()[0];
+  const r = sh.getRange(n, 1, 1, TASK_COLS).getDisplayValues()[0];
   return r[1] === p.old ? { sh: sh, n: n, r: r } : null;
 }
 function taskEdit(ss, p) {
@@ -299,13 +321,19 @@ function taskEdit(ss, p) {
   const v = t.r.slice();
   if (p.due !== undefined) v[0] = short(p.due, 20);
   if (p.what !== undefined) { v[1] = short(p.what, 100); if (!v[1]) return json({ ok: false, error: "先寫要做什麼事" }); }
-  if (p.who !== undefined) v[3] = short(p.who, 20);
+  if (p.who !== undefined && short(p.who, 20) !== v[3].trim()) {
+    /* 換人做：重新計時，前一個人的收到和卡住都清掉 */
+    v[3] = short(p.who, 20); v[8] = v[3] ? stamp() : ""; v[9] = ""; v[10] = "";
+    if (v[4] !== "完成" && v[4] !== "取消") v[4] = WORK_STATUS[0];
+  }
+  if (p.spec !== undefined) v[7] = String(p.spec).trim().slice(0, 1000);
   if (p.status !== undefined) {
     if (WORK_STATUS.concat("取消").indexOf(p.status) < 0) return json({ ok: false, error: "沒有這個狀態" });
     v[4] = p.status;
+    if (p.status !== "等 Edwina 決定") v[10] = "";
   }
   if (p.note !== undefined) v[6] = String(p.note).trim().slice(0, 1000);
-  t.sh.getRange(t.n, 1, 1, 7).setNumberFormat("@").setValues([v.map(safe)]);
+  t.sh.getRange(t.n, 1, 1, TASK_COLS).setNumberFormat("@").setValues([v.map(safe)]);
   return json({ ok: true });
 }
 /* 負責的人回報：只能改自己的，而且「完成」要主人確認 */
@@ -316,8 +344,29 @@ function taskReport(ss, p) {
   if (!t) return json({ ok: false, error: "這件事剛剛有人動過，請重新整理再試" });
   if (t.r[3].trim() !== a.username) return json({ ok: false, error: "這件事不是派給你的" });
   if (t.r[4] === "完成" || t.r[4] === "取消") return json({ ok: false, error: "這件事已經結束了" });
-  if (["進行中", "等 Edwina 決定"].indexOf(p.status) < 0) return json({ ok: false, error: "沒有這個狀態" });
-  t.sh.getRange(t.n, 5).setValue(p.status);
+  const v = t.r.slice(), kind = String(p.kind || ""), text = String(p.text || "").trim();
+  if (kind === "stuck" && !text) return json({ ok: false, error: "寫一下卡在哪裡、缺什麼" });
+  if (text.length > 600) return json({ ok: false, error: "最多 600 個字" });
+  const to = { got: v[4] || WORK_STATUS[0], start: "進行中", stuck: "等 Edwina 決定", done: "等 Edwina 決定" };
+  if (!Object.prototype.hasOwnProperty.call(to, kind)) return json({ ok: false, error: "沒有這個動作" });
+  v[4] = to[kind];
+  if (!v[9]) v[9] = stamp();
+  if (kind !== "got") v[10] = kind === "stuck" ? text : "";
+  t.sh.getRange(t.n, 1, 1, TASK_COLS).setNumberFormat("@").setValues([v.map(safe)]);
+  if (kind === "stuck") logWork(ss, v[1], a.username, "我卡住了：" + text, OWNER, v[0], v[4]);
+  return json({ ok: true });
+}
+/* 主人回覆卡住或送來看的工作：記進工作進度，並交回給原本的人 */
+function taskAnswer(ss, p) {
+  const t = taskRow(ss, p), text = String(p.text || "").trim();
+  if (!t) return json({ ok: false, error: "這件事剛剛有人動過，請重新整理再回" });
+  if (!text) return json({ ok: false, error: "回覆還是空的" });
+  if (text.length > 1000) return json({ ok: false, error: "回覆最多 1000 個字" });
+  if (!t.r[3].trim() || isBoss(t.r[3].trim())) return json({ ok: false, error: "這件事還沒有派給誰" });
+  const v = t.r.slice();
+  v[4] = "進行中"; v[10] = "";
+  t.sh.getRange(t.n, 1, 1, TASK_COLS).setNumberFormat("@").setValues([v.map(safe)]);
+  logWork(ss, v[1], OWNER, text, v[3], v[0], "進行中");
   return json({ ok: true });
 }
 /* 公告：公開的，任何人打開網頁都看得到 */
