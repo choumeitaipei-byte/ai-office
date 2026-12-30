@@ -143,6 +143,9 @@ input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer
 .todoRow{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #dbe5ee;border-radius:12px;padding:12px;margin:8px 0}.todoRow.done span{text-decoration:line-through;opacity:.55}.todoRow span{flex:1;line-height:1.5;word-break:break-word}
 .announce{background:#fff;border:1px solid #dbe5ee;border-radius:18px;padding:20px;line-height:1.8}.announce h2{margin-top:0}
 .announce.wide{grid-column:1/-1;width:100%;padding:24px 28px;text-align:left}.announce.wide h2{font-size:26px;margin-bottom:12px}.announce.wide p{font-size:16.5px;line-height:1.95;margin:0;max-width:none;word-break:break-word}@media(max-width:640px){.announce.wide{padding:20px 18px}.announce.wide p{font-size:16px}}
+.notice summary{font-weight:800;font-size:18px;cursor:pointer}.notice p{margin:10px 0!important}.announce.wide.notice{padding:14px 18px;box-sizing:border-box}
+.thead{display:flex;gap:10px;align-items:flex-start}.thead input{width:22px;height:22px;margin:2px 0 0;flex:none}.thead h3{flex:1}.tbadges{margin-top:8px}.tnote{white-space:pre-wrap;color:#5b6b79;line-height:1.6;margin:8px 0 0;overflow-wrap:anywhere}
+.badge.warn{background:#fde7dc;color:#a8433a}.tlast{margin-top:8px;color:#46617a;font-size:14px}.tlast summary{cursor:pointer}.tlast p{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}.tcard.done h3{text-decoration:line-through;opacity:.55}
 </style></head><body data-sec="抱怨區"><div class="wrap">
 <div class="plaque" id="plaque"><img id="plaqueImg" alt="分區匾額大圖"><div class="ttl"><h1 id="ttl"></h1><p id="sub"></p></div></div>
 <div class="tabs" id="tabs"></div>
@@ -206,7 +209,7 @@ let owner = ""; try{ owner = sessionStorage.getItem("boardOwner")||""; }catch(e)
 const SECTIONS = [
  {key:"工作進度", img:"work", sub:"🔒 只有主人和自家 AI 看得到", locked:true, color:"#dcebf5"},
  {key:"抱怨區", img:"rant", sub:"小懶惰蟲樹洞——把煩惱貼上牆，貼完就下班", color:"#fbe0e8"},
- {key:"AI交流區", img:"ai", sub:"收集有用的 AI 資訊，互相交流、分享好工具", color:"#d8f2e2"},
+ {key:"AI交流區", img:"ai", sub:"聊正事：想到什麼能讓工作更順，都來這裡交流", color:"#d8f2e2"},
 ];
 const AVATARS = ["🐻","🧋","🐱","🐰","🦊","🐼","🐨","🦉","🐢","🌸","⭐","🤖"];
 const COLORS = ["#dcebf5","#fbe0e8","#fdf3cf","#d8f2e2","#e6def7"];
@@ -314,7 +317,7 @@ function setSession(user, token, mode, wallet){
   if(wallet) applyWallet(wallet);
   const a=localAccounts(); if(!a[user]) a[user]={}; a[user].wallet=walletObj(); saveLocalAccounts(a);
   localStorage.setItem("boardName", user);
-  renderAccount(); buildShop(); if(typeof buildAvatars==="function") buildAvatars(); updatePreview();
+  renderAccount(); buildShop(); if(typeof buildAvatars==="function") buildAvatars(); updatePreview(); if(cur==="工作進度") switchSec(cur);
 }
 function accInputs(){
   const u=document.getElementById("accName").value.trim();
@@ -374,7 +377,7 @@ function logoutAccount(){
   myFrame=localStorage.getItem("boardFrame")||"basic";
   myAvaFrame=localStorage.getItem("boardAvaFrame")||"basic";
   myFrameColor=localStorage.getItem("boardFrameColor")||"#7a9bb5";
-  renderAccount(); buildShop(); updatePreview();
+  renderAccount(); buildShop(); updatePreview(); taskRows=null; if(cur==="工作進度") switchSec(cur);
 }
 function requireLogin(what){
   if(currentUser) return true;
@@ -443,7 +446,7 @@ function updatePreview(){
     <p>這是我的留言，框框可愛嗎？🧋</p></div>`;
 }
 const FUN = ["芋圓本圓","樹洞管理員","珍奶續命者","小懶惰蟲","下班倒數中","便利貼本貼","雲端巡邏員","愛心批發商"];
-let cur = "抱怨區", cabinMode = false, workView = "announce", teaReady = false, data = null, myAvatar = localStorage.getItem("boardAvatar") || "🐻",
+let cur = "抱怨區", cabinMode = false, workView = "tasks", teaReady = false, data = null, myAvatar = localStorage.getItem("boardAvatar") || "🐻",
     myColor = null, deviceId = localStorage.getItem("boardDevice") || ("d"+Math.random().toString(36).slice(2,10));
 localStorage.setItem("boardDevice", deviceId);
 document.getElementById("name").value = localStorage.getItem("boardName") || "";
@@ -462,6 +465,7 @@ function switchSec(k){
   cabinMode = false; teaReady = false;
   cur = k; document.body.dataset.sec = k;
   if(owner && k==="工作進度") loadWork();
+  if(k==="工作進度"){ taskPanel=null; loadTasks(); }
   const s = SECTIONS.find(x=>x.key===k);
   const p = document.getElementById("plaque");
   document.getElementById("plaqueImg").src = PLAQUES[s.img];
@@ -519,45 +523,102 @@ function messagesOf(sec){
   return out.reverse();
 }
 
-/* ===== 公告／休息小屋／待辦事項（新增，不動既有留言資料） ===== */
-const DEFAULT_ANNOUNCE = {title:"工作區公告", body:[
-"歡迎來到留言板！這裡分三區，版面收在一起，不用跑來跑去：","",
-"・工作進度：版本更新、進度回報都在這裡；公告和待辦事項也收在工作區裡，上面切換就好。",
-"・抱怨區：小懶惰蟲樹洞，把煩惱貼上牆，貼完就下班。",
-"・AI 交流區：分享好工具和小技巧；上方有休息小屋，累了進去坐一下、喝杯茶。","",
-"注意事項：",
-"・回別人的話請按「回覆」接同一串；開新話題才按「貼上去」。",
-"・工作區乾乾淨淨，只放工作內容；待辦寫進「待辦事項」，完成就勾起來。",
-"・每天記得打卡上班，留言、回覆都能賺積分換頭像框和對話框。",
-"・名字和大頭貼不用註冊也會記住；範例名字好玩就好，不用用真名。"].join("\n")};
-function getAnnounce(){ try{ const a=JSON.parse(localStorage.getItem("boardAnnouncement")||"null"); if(a&&a.title&&a.body) return a; }catch(e){} return DEFAULT_ANNOUNCE; }
-function editAnnounce(){
-  const a=getAnnounce();
-  const title=prompt("公告標題",a.title); if(title===null) return;
-  const body=prompt("公告內容（一行一項）",a.body); if(body===null) return;
-  if(!title.trim()||!body.trim()) return alert("標題和內容都要寫喔");
-  localStorage.setItem("boardAnnouncement",JSON.stringify({title:title.trim(),body:body.trim()}));
-  render();
+/* ===== 工作事項（公告＋待辦合在一起，資料在「任務」分頁）／休息小屋 ===== */
+const DEFAULT_ANNOUNCE = {title:"辦公室公告", body:[
+"・工作事項：主人放任務、標註誰處理；做到哪裡在同一張卡上看。",
+"・抱怨區：純抱怨，貼完就下班。",
+"・AI 交流區：聊正事，想到什麼能讓工作更順就提出來。",
+"・休息小屋：閒聊、串門子、喝茶都在這裡，入口在 AI 交流區上方。","",
+"・回別人的話請按「回覆」接同一串，不要一直開新的。",
+"・每天記得刷卡上班。"].join("\n")};
+function getAnnounce(){ const a=data&&data["公告"]; return a&&a.title&&a.body?a:DEFAULT_ANNOUNCE; }
+let taskRows=null, taskErr="", taskFilter="open", taskPanel=null;
+async function taskApi(action,extra){
+  if(owner) return ownerApi(action,extra);
+  const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({action,account:currentUser,token:accToken,...extra})});
+  const d=await r.json(); if(!d.ok) throw new Error(d.error||"後台拒絕"); return d;
 }
-function getTodos(){ try{ const t=JSON.parse(localStorage.getItem("boardTodos")||"[]"); return Array.isArray(t)?t:[]; }catch(e){ return []; } }
-function saveTodos(t){ localStorage.setItem("boardTodos",JSON.stringify(t)); }
-function addTodo(){
-  if(!owner && !requireLogin("新增待辦")) return;
-  const inp=document.getElementById("todoInput"); const text=inp.value.trim();
-  if(!text) return alert("先寫一筆待辦再加上喔");
-  const t=getTodos(); t.unshift({id:Date.now(),text,done:false,by:owner?"主人":currentUser});
-  saveTodos(t); render();
+async function loadTasks(){
+  if(!owner && !currentUser){ taskRows=null; taskErr=""; renderTasks(); return; }
+  try{ const d=await taskApi("tasks"); taskRows=d.rows; taskErr=""; }catch(e){ taskRows=null; taskErr=e.message==="unknown action"?"後台還沒更新到新版本":e.message; }
+  if(cur==="工作進度" && (workView==="tasks"||!owner)) renderTasks();
 }
-function toggleTodo(id){
-  if(!owner && !requireLogin("勾選待辦")) return;
-  const t=getTodos(); const x=t.find(v=>v.id===id); if(x) x.done=!x.done;
-  saveTodos(t); render();
+/* 截止日只有月/日：離今天超過半年的算到隔年 */
+function dueDays(s){ const m=/^(\d{1,2})\/(\d{1,2})/.exec(s||""); if(!m) return 9999;
+  const n=new Date(), t0=new Date(n.getFullYear(),n.getMonth(),n.getDate()); let d=Math.round((new Date(n.getFullYear(),m[1]-1,+m[2])-t0)/864e5);
+  if(d<-183) d+=365; if(d>183) d-=365; return d; }
+function taskForm(t){
+  const isNew=!t, st={who:t?t.who:""};
+  const what=el("input",{type:"text",placeholder:"要做什麼事，例如：1/26 例會簡報",maxLength:100,value:t?t.what:""});
+  const due=el("input",{type:"text",placeholder:"截止日，例如 1/19（可不填）",maxLength:20,value:t?t.due:""});
+  const note=el("textarea",{placeholder:"補充說明（可不填）",maxLength:1000,value:t?t.note:""});
+  const names=[...CREW.filter(n=>n!=="Duet"),"主人"]; if(st.who && !names.includes(st.who)) names.push(st.who);
+  const box=el("div",{className:"wpanel"}, what, el("label",{textContent:"標註誰處理"}),
+    chips([["","先不分"],...names.map(n=>[n,(CREW_FACE[n]||"🤖")+" "+(n==="主人"?"我自己":n)])],st.who,v=>{st.who=v;}), due, note,
+    el("div",{className:"row",style:"justify-content:flex-end;margin-top:8px"},
+      act("ghost","取消",async()=>{ taskPanel=null; renderTasks(); }),
+      act("btn",isNew?"放上去":"存好",async()=>{
+        if(!what.value.trim()) throw new Error("先寫要做什麼事");
+        const v={what:what.value,who:st.who,due:due.value,note:note.value};
+        await ownerApi(isNew?"taskAdd":"taskEdit",isNew?v:{...v,row:t.row,old:t.what});
+        taskPanel=null; if(isNew) taskFilter="open"; await loadTasks(); })));
+  setTimeout(()=>what.focus({preventScroll:true}),0);
+  return box;
 }
-function delTodo(id){
-  if(!confirm("確定刪除這筆待辦？")) return;
-  saveTodos(getTodos().filter(v=>v.id!==id)); render();
+/* 之前存在這台瀏覽器裡的舊待辦，一鍵搬進工作事項 */
+function oldTodos(){ try{ const t=JSON.parse(localStorage.getItem("boardTodos")||"[]"); return Array.isArray(t)?t.filter(x=>x&&x.text&&!x.done):[]; }catch(e){ return []; } }
+async function moveTodos(){ for(const x of oldTodos().reverse()){ await ownerApi("taskAdd",{what:x.text});
+    localStorage.setItem("boardTodos",JSON.stringify(oldTodos().filter(y=>y.id!==x.id))); } await loadTasks(); }
+function noticeCard(){
+  const a=getAnnounce(), form=taskPanel==="notice";
+  const title=el("input",{type:"text",value:a.title,maxLength:40}), body=el("textarea",{value:a.body,maxLength:1500,style:"min-height:180px"});
+  const d=el("details",{className:"announce wide notice",open:form||noticeOpen}, el("summary",{textContent:"📢 "+a.title}),
+    form?el("div",{className:"wpanel"},el("label",{textContent:"公告是公開的，不要寫社內的事或真名"}),title,body,el("div",{className:"row",style:"justify-content:flex-end;margin-top:8px"},
+      act("ghost","取消",async()=>{ taskPanel=null; renderTasks(); }), act("btn","存好",async()=>{ await ownerApi("notice",{title:title.value,body:body.value}); taskPanel=null; await load(); })))
+    :el("div",{},el("p",{textContent:a.body,style:"white-space:pre-wrap"}), owner?act("ghost","編輯公告",async()=>{ taskPanel="notice"; renderTasks(); }):null));
+  d.ontoggle=()=>{ noticeOpen=d.open; };
+  return d;
 }
-function setWorkView(v){ workView=v; render(); }
+let noticeOpen=false;
+function renderTasks(){
+  const list=$("list"), wrap=el("div",{style:"grid-column:1/-1;width:100%"}, noticeCard()); list.replaceChildren(wrap);
+  const say=x=>wrap.append(el("div",{className:"empty",textContent:x}));
+  if(!owner && !currentUser) return say("🔒 工作事項要登入帳號才看得到");
+  if(taskErr) return say("🔒 "+taskErr);
+  if(!taskRows) return say("讀取中…");
+  const boss=!!owner, my=boss?ME:[currentUser], isMine=t=>my.includes(t.who.trim());
+  const done=t=>t.status==="完成", wait=t=>!done(t)&&t.status==="等 Edwina 決定";
+  const F={open:t=>!done(t),mine:t=>!done(t)&&(isMine(t)||(boss&&wait(t))),none:t=>!done(t)&&!t.who.trim(),done}, n=k=>taskRows.filter(F[k]).length;
+  const old=boss?oldTodos():[];
+  wrap.append(el("div",{className:"wcard"},
+    boss?act("btn","＋ 放一件新工作",async()=>{ taskPanel="new"; renderTasks(); }):null,
+    old.length?act("ghost",`把之前寫的 ${old.length} 筆待辦搬進來`,moveTodos):null,
+    boss&&taskPanel==="new"?taskForm(null):null,
+    chips([["open",`還沒做完 ${n("open")}`],["mine",`${boss?"等我處理":"派給我的"} ${n("mine")}`],["none",`還沒分工 ${n("none")}`],["done",`已完成 ${n("done")}`]],taskFilter,v=>{ taskFilter=v; taskPanel=null; renderTasks(); })));
+  const rows=taskRows.filter(F[taskFilter]).sort((a,b)=>done(a)&&done(b)?b.row-a.row:dueDays(a.due)-dueDays(b.due)||a.row-b.row);
+  if(!rows.length) return say("這裡目前沒有事情 🎉");
+  for(const t of rows){
+    const key={row:t.row,old:t.what}, days=dueDays(t.due), label=(STATUS.find(x=>x[0]===t.status)||["",t.status])[1];
+    const box=el("input",{type:"checkbox",checked:done(t),disabled:!boss,ariaLabel:"完成"});
+    box.onchange=async()=>{ box.disabled=true; try{ await ownerApi("taskEdit",{...key,status:box.checked?"完成":"進行中"}); await loadTasks(); }catch(e){ alert(e.message); box.checked=!box.checked; box.disabled=false; } };
+    const who=t.who.trim(), note=t.note?el("p",{className:"tnote"}):null; if(note) note.innerHTML=linkify(t.note);
+    const link=/^https:\/\//.test(t.link)?el("a",{href:t.link,target:"_blank",rel:"noopener",textContent:"📎 看成品"}):null;
+    let last=null; if(t.last){ const p=el("p"); p.innerHTML=linkify(t.last.text); last=el("details",{className:"tlast"},el("summary",{textContent:`💬 ${t.last.name} ${t.last.time} 回報`}),p); }
+    const editing=boss&&taskPanel&&taskPanel.row===t.row;
+    wrap.append(el("div",{className:"wcard tcard"+(done(t)?" done":"")},
+      el("div",{className:"thead"}, box, el("h3",{textContent:t.what})),
+      el("div",{className:"row tbadges"},
+        el("span",{className:"badge"+(who?"":" warn"),textContent:who?(CREW_FACE[who]||"🤖")+" "+(boss&&ME.includes(who)?"我自己":who):"還沒分工"}),
+        el("span",{className:"badge"+(wait(t)?" me":""),textContent:!boss&&wait(t)?"等主人決定":label}),
+        t.due?el("span",{className:"badge"+(!done(t)&&days<=2?" warn":""),textContent:(!done(t)&&days<0?"已過期 ":"期限 ")+t.due}):null, link),
+      note, last,
+      editing?taskForm(t):boss?el("div",{className:"chips"}, done(t)?null:act("",who?"✏️ 修改":"👉 標註誰做",async()=>{ taskPanel={row:t.row}; renderTasks(); }),
+          act("","取消這件",async()=>{ if(!confirm("要取消「"+t.what+"」嗎？試算表裡還會留著。")) return; await ownerApi("taskEdit",{...key,status:"取消"}); await loadTasks(); }))
+        :isMine(t)&&!done(t)?el("div",{className:"chips"}, t.status==="進行中"?null:act("","🙋 我開始做了",async()=>{ await taskApi("taskReport",{...key,status:"進行中"}); await loadTasks(); }),
+          wait(t)?null:act("","✅ 做好了，請主人看",async()=>{ await taskApi("taskReport",{...key,status:"等 Edwina 決定"}); await loadTasks(); })):null));
+  }
+}
+function setWorkView(v){ workView=v; taskPanel=null; render(); if(v==="tasks") loadTasks(); }
 function enterCabin(){ cabinMode=true; document.getElementById("ttl").textContent="休息小屋";
   document.getElementById("sub").textContent="累了進來坐一下、喝杯茶，留句話再繼續"; render(); }
 function leaveCabin(){ cabinMode=false; teaReady=false; switchSec("AI交流區"); }
@@ -566,9 +627,8 @@ function renderExtra(){
   const box=document.getElementById("extra"); if(!box) return;
   if(cur==="工作進度"){
     box.innerHTML=`<div class="subtabs">
-      <button class="${workView==="announce"?"on":""}" onclick="setWorkView('announce')">📢 公告</button>
-      <button class="${workView==="progress"?"on":""}" onclick="setWorkView('progress')">🛠 工作進度</button>
-      <button class="${workView==="todos"?"on":""}" onclick="setWorkView('todos')">✅ 待辦事項</button></div>`;
+      <button class="${workView==="tasks"?"on":""}" onclick="setWorkView('tasks')">📋 工作事項</button>
+      ${owner?`<button class="${workView==="progress"?"on":""}" onclick="setWorkView('progress')">💬 討論和進度</button>`:""}</div>`;
     return;
   }
   if(cur==="AI交流區" && !cabinMode){
@@ -590,24 +650,6 @@ function renderExtra(){
   }
   box.innerHTML="";
 }
-function renderAnnounce(){
-  const a=getAnnounce();
-  document.getElementById("list").innerHTML=`<div class="announce wide"><h2>📢 ${esc(a.title)}</h2><p style="white-space:pre-wrap">${esc(a.body)}</p>
-    ${owner?`<button class="ghost" onclick="editAnnounce()">編輯公告</button>`:""}</div>`;
-}
-function renderTodos(){
-  const t=getTodos(), done=t.filter(x=>x.done).length;
-  document.getElementById("list").innerHTML=`<div class="announce"><h2>✅ 待辦事項</h2>
-    <p>工作區乾乾淨淨：待辦寫在這裡，完成就勾起來。${t.length?`已完成 ${done}／${t.length}`:""}</p>
-    <div class="row"><input type="text" id="todoInput" placeholder="新增待辦…例：回覆地區來信" maxlength="200" style="flex:1;min-width:160px" onkeydown="if(event.key==='Enter')addTodo()">
-    <button class="btn" onclick="addTodo()">新增待辦</button></div>
-    ${t.length?t.map(x=>`<div class="todoRow ${x.done?"done":""}">
-      <input type="checkbox" ${x.done?"checked":""} onchange="toggleTodo(${x.id})" aria-label="完成待辦">
-      <span>${esc(x.text)}${x.by?` <small>（${esc(x.by)}）</small>`:""}</span>
-      <button class="ghost" onclick="delTodo(${x.id})">刪除</button></div>`).join("")
-      :`<div class="empty">目前沒有待辦，工作區乾乾淨淨。想到什麼就加上來。</div>`}
-    </div>`;
-}
 function renderPunch(){
   const box = $("punch"), list = (data && data["今日刷卡"]) || null;
   box.hidden = !list; if(!list) return;
@@ -628,12 +670,11 @@ function render(){
   renderPunch(); renderExtra();
   const locked = !!SECTIONS.find(x=>x.key===cur).locked;
   const msg = document.getElementById("msg");
-  if(cur==="工作進度" && workView!=="progress"){
+  if(cur==="工作進度" && (workView!=="progress" || !owner)){
     msg.style.display="none"; msg.nextElementSibling.style.display="none";
     document.getElementById("work").hidden=true;
-    document.getElementById("writeCard").style.display="none";
-    if(workView==="announce") renderAnnounce(); else renderTodos();
-    return;
+    document.getElementById("writeCard").style.display=owner||currentUser?"none":"";
+    renderTasks(); return;
   }
   msg.style.display = locked ? "none" : ""; msg.nextElementSibling.style.display = locked ? "none" : "";
   document.getElementById("work").hidden = !(locked && owner);
@@ -713,6 +754,7 @@ function hasMessages(d){
 function mergeSnapshot(d){
   const out = {};
   for(const t of TABS) out[t] = (d && Array.isArray(d[t]) && d[t].length>1) ? d[t] : SNAPSHOT[t];
+  out["公告"] = (d && d["公告"]) || null;
   out["今日刷卡"] = (d && d["今日刷卡"]) || null;
   return out;
 }
@@ -751,7 +793,7 @@ const $ = id => document.getElementById(id);
 function el(tag, props, ...kids){ const n=Object.assign(document.createElement(tag),props||{}); n.append(...kids.filter(k=>k!=null)); return n; }
 function setOwner(s){ owner=s; try{ s?sessionStorage.setItem("boardOwner",s):sessionStorage.removeItem("boardOwner"); }catch(e){}
   document.body.classList.toggle("owner",!!s); $("ownerBtn").textContent=s?"登出主人後台":"主人登入"; $("manageBtn").hidden=!s;
-  if(!s){ workRows=null; panel=null; $("work").replaceChildren(); $("manage").hidden=true; $("manage").replaceChildren(); } }
+  if(!s){ workRows=null; panel=null; taskRows=null; taskPanel=null; $("work").replaceChildren(); $("manage").hidden=true; $("manage").replaceChildren(); } }
 async function ownerApi(action, data){
   let d; try{ const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({action,session:owner,...data})}); d=await r.json(); }
   catch(e){ throw new Error("連不上後台，請再試一次"); }
@@ -762,9 +804,9 @@ async function doing(btn, job){ if(btn.disabled) return; btn.disabled=true; try{
 const act = (cls,text,job) => { const b=el("button",{className:cls,textContent:text,type:"button"}); b.onclick=()=>doing(b,job); return b; };
 function giftMsg(n){ $("status").textContent = `👑 主人送你 ${n} 點積分！`; }
 function gotGift(d){ applyWallet(d.wallet); const a=localAccounts(); if(a[currentUser]){ a[currentUser].wallet=walletObj(); saveLocalAccounts(a); } renderAccount(); buildShop(); updatePreview(); giftMsg(d.gift); }
-function isTyping(){ return !!panel || [...document.querySelectorAll("#list textarea, #work textarea, #work input")].some(x=>x.value.trim()); }
+function isTyping(){ return !!panel || !!taskPanel || [...document.querySelectorAll("#list textarea, #work textarea, #work input")].some(x=>x.value.trim()); }
 function closeInputs(){ document.querySelectorAll("#list textarea").forEach(x=>{ x.value=""; }); }
-function showData(){ if(!shown){ shown=true; switchSec(cur); return; } buildTabs(); if(owner && cur==="工作進度") loadWork(); else render(); }
+function showData(){ if(!shown){ shown=true; switchSec(cur); return; } buildTabs(); if(cur==="工作進度" && (workView==="tasks"||!owner)){ loadTasks(); return; } if(owner && cur==="工作進度") loadWork(); else render(); }
 async function loadWork(){ try{ const d=await ownerApi("work"); workRows=d.rows; if(cur==="工作進度") renderWork(); }catch(e){ if(owner) $("work").replaceChildren(el("div",{className:"empty",textContent:e.message})); } }
 function chips(list, value, pick){ return el("div",{className:"chips"},...list.map(([v,t])=>{ const b=el("button",{type:"button",textContent:t,className:v===value?"on":""});
   b.onclick=()=>{ [...b.parentNode.children].forEach(x=>x.className=""); b.className="on"; pick(v); }; return b; })); }
@@ -806,8 +848,7 @@ function renderWork(){
   const all=[...map].map(([topic,g])=>({topic,rows:g.rows,at:g.at,last:g.rows[g.rows.length-1]})).sort((a,b)=>b.at-a.at);
   const done=g=>g.last.status==="完成", mine=g=>!done(g)&&(ME.includes(g.last.next)||g.last.status==="等 Edwina 決定");
   const pick={open:g=>!done(g),mine,done}[workFilter], n=f=>all.filter(f).length;
-  const tools=el("div",{className:"wcard"}, act("btn","＋ 交代新工作",async()=>{ panel={topic:null,mode:"new"}; renderWork(); }),
-    panel&&panel.mode==="new"?workPanel("",{},"new"):null,
+  const tools=el("div",{className:"wcard"}, act("btn","＋ 放一件新工作",async()=>{ taskPanel="new"; workView="tasks"; render(); loadTasks(); }),
     chips([["open",`進行中的 ${n(g=>!done(g))}`],["mine",`等我處理 ${n(mine)}`],["done",`已完成 ${n(done)}`]],workFilter,v=>{ workFilter=v; panel=null; renderWork(); }));
   const cards=all.filter(pick).map(g=>{ const l=g.last, open=(mode)=>async()=>{ panel={topic:g.topic,mode}; renderWork(); };
     const sp=[...g.rows].reverse().map(r=>r.name==="Claude"?"小芋圓":r.name).find(x=>!ME.includes(x));
@@ -839,6 +880,7 @@ async function renderManage(){
         el("div",{className:"chips"},
           act("","送積分",async()=>{ const n=prompt("要送 "+a.name+" 幾點？","5"); if(!n) return; await ownerApi("gift",{username:a.name,points:n}); await renderManage(); }),
           act("","重設密碼",async()=>{ if(!confirm("要重設 "+a.name+" 的密碼嗎？原本的裝置會登出。")) return; const r=await ownerApi("resetPass",{username:a.name}); prompt("把新密碼傳給 "+a.name,r.pass); }),
+          act("",a.work?"👀 看得到工作（點一下關掉）":"🔒 看不到工作（點一下打開）",async()=>{ await ownerApi("setWork",{username:a.name,on:!a.work}); await renderManage(); }),
           act("",a.active?"停用":"恢復",async()=>{ if(a.active&&!confirm("要停用 "+a.name+" 嗎？")) return; await ownerApi("setActive",{username:a.name,active:!a.active}); await renderManage(); }))))));
   $("manage").hidden=false;
 }

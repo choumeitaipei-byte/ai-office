@@ -8,16 +8,18 @@
  * 之後開網頁就能即時看留言、註冊帳號、留言、回覆、按愛心，積分跟著帳號走，資料都寫回這張試算表。
  * 主人後台：專案設定 → 指令碼屬性 → 新增 ADMIN_PASSWORD，值填密碼（至少 8 個字，建議 12 個以上）。
  *    第一次登入成功後這一格會自動刪掉，只留加密處理過的版本；忘記密碼就重新新增一次。
+ * 工作事項＝「任務」分頁：只有主人能放、能分工；主人在「管理」打開「看工作」的帳號才看得到，負責的人可以回報進度。
  * 帳號存在「帳號」分頁（沒有會自動建立）：密碼只存雜湊，不存明文；doGet 不回傳帳號分頁，也不回傳工作進度。
  */
 /* 工作進度不公開，不要加回這裡：這個網址任何人都打得開 */
 const TABS = ["抱怨區", "AI交流區", "留言", "愛心"];
-const POST_SECTIONS = ["抱怨區", "AI交流區"];
+const POST_SECTIONS = ["抱怨區", "AI交流區", "休息小屋"];
 const RESERVED_NAMES = ["主人", "管理員", "站長", "edwina", "admin"];
 const MAX_TEXT = 1000;
-const ACC_HEADERS = ["帳號", "密碼雜湊", "積分錢包JSON", "登入Token雜湊JSON", "建立時間", "更新時間", "狀態", "待領積分"];
+const ACC_HEADERS = ["帳號", "密碼雜湊", "積分錢包JSON", "登入Token雜湊JSON", "建立時間", "更新時間", "狀態", "待領積分", "看工作"];
 const OWNER = "主人";
 const WORK = "工作進度";
+const TASK = "任務";
 const WORK_STATUS = ["還沒開始", "進行中", "等 Edwina 決定", "完成"];
 const LOGIN_TRIES = 5, LOGIN_LOCK = 15 * 60, SESSION_SECONDS = 6 * 60 * 60;
 
@@ -34,6 +36,7 @@ function doGet() {
     });
     out[t] = rows;
   });
+  out["公告"] = getNotice();
   out["今日刷卡"] = punchesOf(ss, today()).map(function (r) { return { name: r[2], time: r[1], late: r[3] === "遲到" }; });
   return json(out);
 }
@@ -69,6 +72,8 @@ function handle(p) {
   if (p.action === "login") return login(ss, p, now);
   if (p.action === "me") return me(ss, p);
   if (p.action === "punch") return punch(ss, p);
+  if (p.action === "tasks") return taskList(ss, p);
+  if (p.action === "taskReport") return taskReport(ss, p);
   if (p.action === "sync") return syncWallet(ss, p, now);
   if (p.action === "post") {
     /* 要登入才能留言，名字一律用帳號名字，不能冒名 */
@@ -113,6 +118,15 @@ const OWNER_ACTIONS = {
   workPost: workPost,
   ownerPost: ownerPost,
   hide: hideMessage,
+  taskAdd: taskAdd,
+  taskEdit: taskEdit,
+  notice: setNotice,
+  setWork: function (ss, p) {
+    return withAccount(ss, p, function (sh, f) {
+      sh.getRange(f.row, 9).setValue(p.on ? "可以" : "");
+      return { ok: true };
+    });
+  },
   accounts: accountList,
   setActive: function (ss, p, now) {
     return withAccount(ss, p, function (sh, f) {
@@ -227,7 +241,7 @@ function accountList(ss) {
     let w = {};
     try { w = JSON.parse(r[2] || "{}"); } catch (e) { w = {}; }
     return { name: String(r[0]), points: parseInt(w.points, 10) || 0, pending: parseInt(r[7], 10) || 0,
-      avatar: cleanAvatar(w.avatar), active: r[6] !== "停用" };
+      avatar: cleanAvatar(w.avatar), active: r[6] !== "停用", work: r[8] === "可以" };
   }) });
 }
 function withAccount(ss, p, job) {
@@ -246,6 +260,77 @@ function claimGift(sh, found, wallet) {
   return n;
 }
 function short(v, n) { return String(v === undefined || v === null ? "" : v).replace(/[\r\n\t]/g, " ").trim().slice(0, n); }
+
+/* ===== 工作事項：直接用「任務」分頁，AI 同事讀寫同一份 =====
+   A 截止日、B 要做什麼、C 例會日期、D 誰做、E 狀態、F 成品連結、G 備註 */
+function taskList(ss, p) {
+  const boss = isOwner(p.session), a = boss ? null : authByToken(ss, { username: p.account, token: p.token });
+  if (!boss && !a) return json({ ok: false, error: "請先登入帳號", need: "login" });
+  if (!boss && a.found.data[8] !== "可以") return json({ ok: false, error: "這個帳號還沒開放看工作事項，請主人在「管理」裡打開", need: "open" });
+  /* 工作進度裡同名主題的最新一則，當作這件事的最新回報 */
+  const latest = {};
+  ss.getSheetByName(WORK).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
+    if (r[1] && r[3] && !r[7]) latest["t:" + r[1].trim()] = { time: r[0], name: r[2], text: r[3].slice(0, 600), next: r[4], status: r[6] };
+  });
+  const rows = ss.getSheetByName(TASK).getDataRange().getDisplayValues().map(function (r, i) {
+    return { row: i + 1, due: r[0], what: r[1], meet: r[2], who: r[3], status: r[4] || WORK_STATUS[0], link: r[5], note: r[6], last: latest["t:" + r[1].trim()] || null };
+  }).slice(1).filter(function (t) { return t.what.trim() && t.status !== "取消"; });
+  return json({ ok: true, rows: rows, me: boss ? OWNER : a.username });
+}
+function taskAdd(ss, p) {
+  const what = short(p.what, 100);
+  if (!what) return json({ ok: false, error: "先寫要做什麼事" });
+  const sh = ss.getSheetByName(TASK), row = sh.getLastRow() + 1;
+  if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 100);
+  sh.getRange(row, 1, 1, 7).setNumberFormat("@")
+    .setValues([[short(p.due, 20), what, short(p.meet, 20), short(p.who, 20), WORK_STATUS[0], "", String(p.note || "").trim().slice(0, 1000)].map(safe)]);
+  return json({ ok: true });
+}
+/* 列號會因為有人插列而跑掉，所以連名稱一起對，對不上就請重新整理 */
+function taskRow(ss, p) {
+  const sh = ss.getSheetByName(TASK), n = parseInt(p.row, 10);
+  if (!(n >= 2 && n <= sh.getLastRow())) return null;
+  const r = sh.getRange(n, 1, 1, 7).getDisplayValues()[0];
+  return r[1] === p.old ? { sh: sh, n: n, r: r } : null;
+}
+function taskEdit(ss, p) {
+  const t = taskRow(ss, p);
+  if (!t) return json({ ok: false, error: "這件事剛剛有人動過，請重新整理再改" });
+  const v = t.r.slice();
+  if (p.due !== undefined) v[0] = short(p.due, 20);
+  if (p.what !== undefined) { v[1] = short(p.what, 100); if (!v[1]) return json({ ok: false, error: "先寫要做什麼事" }); }
+  if (p.who !== undefined) v[3] = short(p.who, 20);
+  if (p.status !== undefined) {
+    if (WORK_STATUS.concat("取消").indexOf(p.status) < 0) return json({ ok: false, error: "沒有這個狀態" });
+    v[4] = p.status;
+  }
+  if (p.note !== undefined) v[6] = String(p.note).trim().slice(0, 1000);
+  t.sh.getRange(t.n, 1, 1, 7).setNumberFormat("@").setValues([v.map(safe)]);
+  return json({ ok: true });
+}
+/* 負責的人回報：只能改自己的，而且「完成」要主人確認 */
+function taskReport(ss, p) {
+  const a = authByToken(ss, { username: p.account, token: p.token });
+  if (!a || a.found.data[8] !== "可以") return json({ ok: false, error: "這個帳號不能回報工作" });
+  const t = taskRow(ss, p);
+  if (!t) return json({ ok: false, error: "這件事剛剛有人動過，請重新整理再試" });
+  if (t.r[3].trim() !== a.username) return json({ ok: false, error: "這件事不是派給你的" });
+  if (t.r[4] === "完成" || t.r[4] === "取消") return json({ ok: false, error: "這件事已經結束了" });
+  if (["進行中", "等 Edwina 決定"].indexOf(p.status) < 0) return json({ ok: false, error: "沒有這個狀態" });
+  t.sh.getRange(t.n, 5).setValue(p.status);
+  return json({ ok: true });
+}
+/* 公告：公開的，任何人打開網頁都看得到 */
+function getNotice() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("NOTICE") || "null"); } catch (e) { return null; }
+}
+function setNotice(ss, p) {
+  const title = short(p.title, 40), body = String(p.body || "").trim();
+  if (!title || !body) return json({ ok: false, error: "標題和內容都要寫喔" });
+  if (body.length > 1500) return json({ ok: false, error: "公告最多 1500 個字" });
+  PropertiesService.getScriptProperties().setProperty("NOTICE", JSON.stringify({ title: title, body: body }));
+  return json({ ok: true });
+}
 
 /* ===== 員工刷卡口 =====
    能編輯這張試算表的 AI 同事，可以直接在「留言」分頁新增一列，不用密碼：
