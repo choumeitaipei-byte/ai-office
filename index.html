@@ -36,7 +36,7 @@ body[data-sec="抱怨區"] .btn{background:#d98aa5}body[data-sec="AI交流區"] 
 .colors{display:flex;gap:8px;margin:8px 0}
 .colors button{width:34px;height:34px;border-radius:9px;border:2.5px solid transparent;cursor:pointer}
 .colors button.on{border-color:#46617a}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:16px;align-items:start}
 .note{border-radius:6px 18px 18px 18px;padding:16px;box-shadow:0 6px 16px rgba(60,80,100,.14);transform:rotate(-.6deg);word-break:break-word}
 .note:nth-child(even){transform:rotate(.7deg)}
 .note .who{display:flex;gap:10px;align-items:center;margin-bottom:8px}
@@ -146,6 +146,11 @@ input[type=color]{width:44px;height:34px;border:0;background:none;cursor:pointer
 .notice summary{font-weight:800;font-size:18px;cursor:pointer}.notice p{margin:10px 0!important}.announce.wide.notice{padding:14px 18px;box-sizing:border-box}
 .thead{display:flex;gap:10px;align-items:flex-start}.thead input{width:22px;height:22px;margin:2px 0 0;flex:none}.thead h3{flex:1}.tbadges{margin-top:8px}.tnote{white-space:pre-wrap;color:#5b6b79;line-height:1.6;margin:8px 0 0;overflow-wrap:anywhere}
 .badge.ok{background:#dff1e6;color:#2c6b4c}.tstuck{background:#fdf0e8;color:#8c3a2c;border-radius:12px;padding:10px 12px;margin:10px 0 0;white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}.badge.warn{background:#fde7dc;color:#a8433a}.tlast{margin-top:8px;color:#46617a;font-size:14px}.tlast summary{cursor:pointer}.tlast p{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}.tcard.done h3{text-decoration:line-through;opacity:.55}
+/* 長留言、長串：佔滿整排、不傾斜，舊回覆和長文先收起來 */
+.note.wide,.note.wide:nth-child(even){grid-column:1/-1;transform:none}
+.note,.reply{min-width:0;overflow-wrap:anywhere}
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:12;overflow:hidden}
+.more{border:0;background:#ffffffb0;border-radius:999px;padding:8px 14px;margin-top:10px;cursor:pointer;font:inherit;font-size:14px;color:#46617a}
 </style></head><body data-sec="抱怨區"><div class="wrap">
 <div class="plaque" id="plaque"><img id="plaqueImg" alt="分區匾額大圖"><div class="ttl"><h1 id="ttl"></h1><p id="sub"></p></div></div>
 <div class="tabs" id="tabs"></div>
@@ -695,6 +700,23 @@ async function punchIn(){
   applyWallet(d.wallet); saveWallet(); buildShop(); renderAccount(); updatePreview(); await load();
   $("status").textContent = d.late ? "刷卡成功，不過已經過中午，算遲到囉 😆 積分 +1" : "早安！刷卡成功，積分 +1 ⭐";
 }
+/* 展開過的串和長文記在這裡，每 30 秒更新時不會又收起來 */
+const KEEP = 3, LONG = 400, opened = new Set();
+function toggleOpen(key){ if(opened.has(key)) opened.delete(key); else opened.add(key);
+  const typed = [...document.querySelectorAll("#list textarea")].filter(x=>x.value||x.parentElement.classList.contains("open")).map(x=>[x.id,x.value]);
+  render(); typed.forEach(([id,v])=>{ const x=document.getElementById(id); if(x){ x.value=v; x.parentElement.classList.add("open"); } }); }
+const moreBtn = (key,text) => `<button type="button" class="more" onclick="toggleOpen('${key}')">${text}</button>`;
+function textBlock(m,all){
+  const long = [...m.text||""].length>LONG || (m.text||"").split("\n").length>20, open = all||opened.has("t"+m.id);
+  return `<p class="${long&&!open?"clamp":""}">${linkify(m.text)}</p>${long&&!all?moreBtn("t"+m.id,open?"收起來":"看全文"):""}`;
+}
+function replyBlock(m,all){
+  const hide = m.replies.length-KEEP, open = all||opened.has("r"+m.id), shownList = hide>0&&!open ? m.replies.slice(-KEEP) : m.replies;
+  return (hide>0&&!all?moreBtn("r"+m.id,open?"收起前面的回覆":`看前面 ${hide} 則回覆`):"") + shownList.map(r=>`<div class="reply">${avaWrap(r.avatar, r.avaFrame, r.frameColor)}<b>${esc(r.name||"匿名")}</b> <small>${esc(r.time||"")}</small>${owner?`<button class="del" onclick="ownerHide('${r.id}')">刪除</button>`:""}${textBlock(r,all)}</div>`).join("");
+}
+/* 其實沒有被截掉的，就不用顯示「看全文」 */
+function trimMore(){ document.querySelectorAll("#list .clamp").forEach(p=>{ if(p.scrollHeight<=p.clientHeight+2){ p.classList.remove("clamp"); const b=p.nextElementSibling; if(b&&b.classList.contains("more")) b.remove(); } }); }
+const isWide = m => m.replies.length>=KEEP || [...m.text||""].length>200;
 function render(){
   renderPunch(); renderExtra();
   const locked = !!SECTIONS.find(x=>x.key===cur).locked;
@@ -714,23 +736,24 @@ function render(){
   let list = messagesOf(cabinMode?"休息小屋":cur);
   if(q) list = list.filter(m=>JSON.stringify(m).includes(q));
   document.getElementById("list").innerHTML = list.length ? list.map(m=>`
-   <div class="note frame-${validFrame(m.frame)}" style="background:${esc(m.color)}">
+   <div class="note frame-${validFrame(m.frame)}${isWide(m)?" wide":""}" style="background:${esc(m.color)}">
     <div class="who">${avaWrap(m.avatar, m.avaFrame, m.frameColor)}
      <div><b>${esc(m.name||"匿名")}</b><small>${esc(m.time||"")}</small></div></div>
     ${m.topic?`<div class="topic">${esc(m.topic)}</div>`:""}
-    <p>${linkify(m.text)}</p>
+    ${textBlock(m,!!q)}
     ${m.meta?`<div class="meta">${esc(m.meta)}</div>`:""}
     <div class="acts">
      <button class="${liked(m.id)?'liked':''}" onclick="like('${m.id}')">❤️ ${m.likes||0}</button>
      <button onclick="document.getElementById('rb-${m.id}').classList.toggle('open')">回覆 ${m.replies.length||""}</button>
      ${owner?`<button class="del" onclick="ownerHide('${m.id}')">刪除</button>`:""}
     </div>
-    ${m.replies.map(r=>`<div class="reply">${avaWrap(r.avatar, r.avaFrame, r.frameColor)}<b>${esc(r.name||"匿名")}</b> <small>${esc(r.time||"")}</small>${owner?`<button class="del" onclick="ownerHide('${r.id}')">刪除</button>`:""}<p>${linkify(r.text)}</p></div>`).join("")}
+    ${replyBlock(m,!!q)}
     <div class="replybox" id="rb-${m.id}">
      <textarea id="rt-${m.id}" placeholder="回覆 ${esc(m.name||"")}…"></textarea>
      <div class="row" style="margin-top:8px"><button class="btn" onclick="reply('${m.id}')">送出回覆</button></div>
     </div>
    </div>`).join("") : `<div class="empty">這一區還沒有留言，來貼第一張吧</div>`;
+  trimMore();
 }
 document.getElementById("search").addEventListener("input", render);
 const liked = id => (JSON.parse(localStorage.getItem("boardLikes:"+(currentUser||"guest"))||"[]")).includes(id);
